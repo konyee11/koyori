@@ -1,36 +1,87 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
 
-## Getting Started
+# Koyori（紙縒り）
 
-First, run the development server:
+**本と人を、言葉で結ぶ。**
+
+Koyoriは、読了した本を手紙で推薦し、新しい読者との出会いを生み出すWebアプリケーションです。
+
+手紙を受け取った人は、本を読み終えた後に感想を届けたり、次の読者へ新たな推薦の手紙を書いたりできます。
+
+手紙を通じて読書体験が連鎖していくことを目指しています。
+
+## 開発状況
+
+開発中（MVP制作段階）
+
+現在はNext.jsの初期構築が完了した段階です。
+
+## 技術スタック
+
+### 導入済み
+
+- Next.js（App Router）
+- React
+- TypeScript
+- Tailwind CSS
+- pnpm
+- ESLint
+
+### 導入予定
+
+- shadcn/ui
+- PostgreSQL / Drizzle ORM
+- Better Auth
+- Zod
+- Resend
+- Cloudflare R2
+- Vitest / React Testing Library / Playwright
+- GitHub Actions
+- Vercel / Neon
+
+## ローカル開発
+
+### 前提環境
+
+- Node.js 24
+- pnpm 12
+
+### セットアップ
+
+リポジトリをクローンします。
 
 ```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+git clone https://github.com/konyee11/koyori.git
+cd koyori
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+依存パッケージをインストールします。
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+```bash
+pnpm install
+```
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+開発サーバーを起動します。
 
-## Learn More
+```bash
+pnpm dev
+```
 
-To learn more about Next.js, take a look at the following resources:
+ブラウザで http://localhost:3000 を開きます。
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+### コードの検査
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+ESLint：
 
-## Deploy on Vercel
+```bash
+pnpm lint
+```
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+TypeScript：
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+```bash
+pnpm exec tsc --noEmit
+```
+
+## ライセンス
+
+未定
