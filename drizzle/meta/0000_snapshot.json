@@ -1,0 +1,65 @@
+{
+  "id": "8568bc9c-f0ad-4d3d-9525-b99dd1589d3c",
+  "prevId": "00000000-0000-0000-0000-000000000000",
+  "version": "7",
+  "dialect": "postgresql",
+  "tables": {
+    "public.books": {
+      "name": "books",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "google_volume_id": {
+          "name": "google_volume_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "books_google_volume_id_unique": {
+          "name": "books_google_volume_id_unique",
+          "nullsNotDistinct": false,
+          "columns": [
+            "google_volume_id"
+          ]
+        }
+      },
+      "policies": {},
+      "checkConstraints": {
+        "books_google_volume_id_not_blank": {
+          "name": "books_google_volume_id_not_blank",
+          "value": "\"books\".\"google_volume_id\" ~ '[^[:space:]]'"
+        }
+      },
+      "isRLSEnabled": false
+    }
+  },
+  "enums": {},
+  "schemas": {},
+  "sequences": {},
+  "roles": {},
+  "policies": {},
+  "views": {},
+  "_meta": {
+    "columns": {},
+    "schemas": {},
+    "tables": {}
+  }
+}
