@@ -50,9 +50,7 @@ export default function SignupPage() {
 
             setErrors({
                 name: fieldErrors.name?.[0],
-                email: fieldErrors.email
-                    ? "メールアドレスの形式が正しくありません"
-                    : undefined,
+                email: fieldErrors.email ? "メールアドレスの形式が正しくありません" : undefined,
                 password: fieldErrors.password
                     ? "パスワードは12〜128文字で入力してください"
                     : undefined,
@@ -86,10 +84,7 @@ export default function SignupPage() {
             // 登録後の案内画面で送信先を表示するために保存する。
             // 認証トークンやパスワードは保存しない。
             try {
-                sessionStorage.setItem(
-                    "koyori:signup-email",
-                    result.data.email,
-                );
+                sessionStorage.setItem("koyori:signup-email", result.data.email);
             } catch {
                 // ストレージが利用できなくても登録処理は成功している。
             }
@@ -118,15 +113,9 @@ export default function SignupPage() {
                 </div>
 
                 <div className="rounded-2xl border border-stone-200 bg-white p-8 shadow-sm dark:border-stone-800 dark:bg-stone-900">
-                    <h1 className="text-center text-2xl font-semibold">
-                        新規登録
-                    </h1>
+                    <h1 className="text-center text-2xl font-semibold">新規登録</h1>
 
-                    <form
-                        onSubmit={handleSubmit}
-                        noValidate
-                        className="mt-8 space-y-5"
-                    >
+                    <form onSubmit={handleSubmit} noValidate className="mt-8 space-y-5">
                         <div>
                             <label htmlFor="name" className="mb-2 block text-sm font-medium">
                                 ユーザー名
@@ -149,7 +138,11 @@ export default function SignupPage() {
                                 placeholder="2〜30文字"
                             />
                             {errors.name && (
-                                <p id="name-error" role="alert" className="mt-1 text-sm text-red-600">
+                                <p
+                                    id="name-error"
+                                    role="alert"
+                                    className="mt-1 text-sm text-red-600"
+                                >
                                     {errors.name}
                                 </p>
                             )}
@@ -177,7 +170,11 @@ export default function SignupPage() {
                                 placeholder="you@example.com"
                             />
                             {errors.email && (
-                                <p id="email-error" role="alert" className="mt-1 text-sm text-red-600">
+                                <p
+                                    id="email-error"
+                                    role="alert"
+                                    className="mt-1 text-sm text-red-600"
+                                >
                                     {errors.email}
                                 </p>
                             )}
@@ -225,7 +222,11 @@ export default function SignupPage() {
                                 </button>
                             </div>
                             {errors.password && (
-                                <p id="password-error" role="alert" className="mt-1 text-sm text-red-600">
+                                <p
+                                    id="password-error"
+                                    role="alert"
+                                    className="mt-1 text-sm text-red-600"
+                                >
                                     {errors.password}
                                 </p>
                             )}

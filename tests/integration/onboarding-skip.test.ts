@@ -1,12 +1,12 @@
-import {randomUUID} from "node:crypto";
-import {eq} from "drizzle-orm";
-import {afterEach, describe, expect, it} from "vitest";
+import { randomUUID } from "node:crypto";
+import { eq } from "drizzle-orm";
+import { afterEach, describe, expect, it } from "vitest";
 
-import {db} from "@/db/client";
-import {user} from "@/db/auth-schema";
-import {skipOnboardingStep1} from "@/features/onboarding/services/skip-step1";
+import { db } from "@/db/client";
+import { user } from "@/db/auth-schema";
+import { skipOnboardingStep1 } from "@/features/onboarding/services/skip-step1";
 
-import {Client} from "pg";
+import { Client } from "pg";
 
 // テスト専用DB以外への書き込みを防ぐ
 const databaseUrl = process.env.DATABASE_URL;
@@ -59,54 +59,46 @@ describe("skipOnboardingStep1", () => {
         expect(updatedUser?.status).toBe("completed");
     });
 
+    it.each(["step2", "completed"] as const)("%sのユーザーはスキップできない", async (status) => {
+        const id = `issue9-${randomUUID()}`;
+        createdUserIds.push(id);
 
-    it.each(["step2", "completed"] as const)(
-        "%sのユーザーはスキップできない",
-        async (status) => {
-            const id = `issue9-${randomUUID()}`;
-            createdUserIds.push(id);
+        // 指定された状態のユーザーを作成
+        await db.insert(user).values({
+            id,
+            name: "Issue9状態テスト",
+            email: `${id}@example.invalid`,
+            onboarding_status: status,
+        });
 
-            // 指定された状態のユーザーを作成
-            await db.insert(user).values({
-                id,
-                name: "Issue9状態テスト",
-                email: `${id}@example.invalid`,
-                onboarding_status: status,
-            });
+        // スキップ処理が拒否されることを確認
+        await expect(skipOnboardingStep1(id)).rejects.toThrow("INVALID_ONBOARDING_STATUS");
 
-            // スキップ処理が拒否されることを確認
-            await expect(
-                skipOnboardingStep1(id)
-            ).rejects.toThrow("INVALID_ONBOARDING_STATUS");
+        // DBの状態が変更されていないことを確認
+        const [currentUser] = await db
+            .select({
+                status: user.onboarding_status,
+            })
+            .from(user)
+            .where(eq(user.id, id));
 
-            // DBの状態が変更されていないことを確認
-            const [currentUser] = await db
-                .select({
-                    status: user.onboarding_status,
-                })
-                .from(user)
-                .where(eq(user.id, id));
-
-            expect(currentUser?.status).toBe(status);
-        }
-    );
-
+        expect(currentUser?.status).toBe(status);
+    });
 
     it("存在しないユーザーはスキップできない", async () => {
         const nonExistentUserId = `issue9-${randomUUID()}`;
 
-        await expect(
-            skipOnboardingStep1(nonExistentUserId)
-        ).rejects.toThrow("INVALID_ONBOARDING_STATUS");
+        await expect(skipOnboardingStep1(nonExistentUserId)).rejects.toThrow(
+            "INVALID_ONBOARDING_STATUS",
+        );
 
         const [result] = await db
-            .select({id: user.id})
+            .select({ id: user.id })
             .from(user)
             .where(eq(user.id, nonExistentUserId));
 
         expect(result).toBeUndefined();
     });
-
 
     it("同時に2回スキップしても成功するのは1回だけ", async () => {
         const id = `issue9-${randomUUID()}`;
@@ -125,13 +117,9 @@ describe("skipOnboardingStep1", () => {
             skipOnboardingStep1(id),
         ]);
 
-        const successes = results.filter(
-            (result) => result.status === "fulfilled"
-        );
+        const successes = results.filter((result) => result.status === "fulfilled");
 
-        const failures = results.filter(
-            (result) => result.status === "rejected"
-        );
+        const failures = results.filter((result) => result.status === "rejected");
 
         // 片方だけ成功し、もう片方は状態不一致で拒否される
         expect(successes).toHaveLength(1);
@@ -152,7 +140,6 @@ describe("skipOnboardingStep1", () => {
 
         expect(currentUser?.status).toBe("completed");
     });
-
 
     it("行ロック中は待機し、解除後に更新される", async () => {
         const id = `issue9-${randomUUID()}`;
@@ -178,16 +165,11 @@ describe("skipOnboardingStep1", () => {
             await locker.query("BEGIN");
             transactionOpen = true;
 
-            const pidResult = await locker.query<{ pid: number }>(
-                "SELECT pg_backend_pid() AS pid"
-            );
+            const pidResult = await locker.query<{ pid: number }>("SELECT pg_backend_pid() AS pid");
             const lockerPid = pidResult.rows[0].pid;
 
             // テスト側でUser行のロックを取得
-            await locker.query(
-                'SELECT id FROM "user" WHERE id = $1 FOR UPDATE',
-                [id]
-            );
+            await locker.query('SELECT id FROM "user" WHERE id = $1 FOR UPDATE', [id]);
 
             // ロックを保持したまま実際のServiceを実行
             servicePromise = skipOnboardingStep1(id);
@@ -200,7 +182,7 @@ describe("skipOnboardingStep1", () => {
                     `SELECT EXISTS (SELECT 1
                                     FROM pg_stat_activity
                                     WHERE $1::int = ANY (pg_blocking_pids(pid))) AS blocked`,
-                    [lockerPid]
+                    [lockerPid],
                 );
 
                 if (result.rows[0].blocked) {
@@ -221,7 +203,7 @@ describe("skipOnboardingStep1", () => {
             await servicePromise;
 
             const [currentUser] = await db
-                .select({status: user.onboarding_status})
+                .select({ status: user.onboarding_status })
                 .from(user)
                 .where(eq(user.id, id));
 
@@ -233,12 +215,10 @@ describe("skipOnboardingStep1", () => {
             }
 
             if (servicePromise) {
-                await servicePromise.catch(() => {
-                });
+                await servicePromise.catch(() => {});
             }
 
             await locker.end();
         }
     });
-
 });

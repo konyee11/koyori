@@ -1,4 +1,3 @@
-
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { eq } from "drizzle-orm";
@@ -40,10 +39,7 @@ export default async function OnboardingPage() {
         redirect("/receive");
     }
 
-    if (
-        currentUser.onboardingStatus !== "step1" &&
-        currentUser.onboardingStatus !== "step2"
-    ) {
+    if (currentUser.onboardingStatus !== "step1" && currentUser.onboardingStatus !== "step2") {
         throw new Error("オンボーディングの状態が不正です");
     }
 
@@ -55,19 +51,13 @@ export default async function OnboardingPage() {
             <h1 className="text-3xl font-semibold">Koyori</h1>
             <LogoutButton />
 
-            <h2 className="text-xl font-medium">
-                初回設定 STEP {isStep1 ? "1" : "2"}
-            </h2>
+            <h2 className="text-xl font-medium">初回設定 STEP {isStep1 ? "1" : "2"}</h2>
 
             <p className="text-center text-stone-600 dark:text-stone-400">
-                {isStep1
-                    ? "読み終わった本を登録しましょう。"
-                    : "名刺代わりの10冊を選びましょう。"}
+                {isStep1 ? "読み終わった本を登録しましょう。" : "名刺代わりの10冊を選びましょう。"}
             </p>
 
-            <p className="text-sm text-stone-500">
-                ※ 初回設定機能は後続Issueで実装します。
-            </p>
+            <p className="text-sm text-stone-500">※ 初回設定機能は後続Issueで実装します。</p>
             {isStep1 && <SkipStep1Button />}
         </main>
     );

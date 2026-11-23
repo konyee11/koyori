@@ -6,9 +6,7 @@ describe("books schema", () => {
     it("Google BooksのVolume IDに必要な制約がある", () => {
         const config = getTableConfig(books);
 
-        const googleVolumeId = config.columns.find(
-            (column) => column.name === "google_volume_id",
-        );
+        const googleVolumeId = config.columns.find((column) => column.name === "google_volume_id");
 
         expect(googleVolumeId).toBeDefined();
         expect(googleVolumeId?.notNull).toBe(true);

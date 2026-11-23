@@ -1,4 +1,3 @@
-
 "use client";
 
 import { useRef, useState } from "react";
@@ -20,17 +19,13 @@ export function LogoutButton() {
             const { error } = await authClient.signOut();
 
             if (error) {
-                setErrorMessage(
-                    "ログアウトに失敗しました。もう一度お試しください。"
-                );
+                setErrorMessage("ログアウトに失敗しました。もう一度お試しください。");
                 return;
             }
 
             window.location.replace("/login");
         } catch {
-            setErrorMessage(
-                "通信エラーが発生しました。もう一度お試しください。"
-            );
+            setErrorMessage("通信エラーが発生しました。もう一度お試しください。");
         } finally {
             submittingRef.current = false;
             setIsSubmitting(false);

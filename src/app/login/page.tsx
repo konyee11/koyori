@@ -1,4 +1,3 @@
-
 "use client";
 
 import { useRef, useState, type SubmitEvent } from "react";
@@ -44,12 +43,8 @@ export default function LoginPage() {
             const fieldErrors = z.flattenError(result.error).fieldErrors;
 
             setErrors({
-                email: fieldErrors.email
-                    ? "メールアドレスの形式が正しくありません"
-                    : undefined,
-                password: fieldErrors.password
-                    ? "パスワードを入力してください"
-                    : undefined,
+                email: fieldErrors.email ? "メールアドレスの形式が正しくありません" : undefined,
+                password: fieldErrors.password ? "パスワードを入力してください" : undefined,
             });
             return;
         }
@@ -77,8 +72,8 @@ export default function LoginPage() {
                     });
                 } else if (error.status === 0 || error.status >= 500) {
                     setErrors({
-                        form: "サーバーに接続できませんでした。時間をおいてお試しください。"
-                    })
+                        form: "サーバーに接続できませんでした。時間をおいてお試しください。",
+                    });
                 } else {
                     setErrors({
                         form: "メールアドレスまたはパスワードが正しくありません。",
@@ -113,20 +108,11 @@ export default function LoginPage() {
                 </div>
 
                 <div className="rounded-2xl border border-stone-200 bg-white p-8 shadow-sm dark:border-stone-800 dark:bg-stone-900">
-                    <h1 className="text-center text-2xl font-semibold">
-                        ログイン
-                    </h1>
+                    <h1 className="text-center text-2xl font-semibold">ログイン</h1>
 
-                    <form
-                        onSubmit={handleSubmit}
-                        noValidate
-                        className="mt-8 space-y-5"
-                    >
+                    <form onSubmit={handleSubmit} noValidate className="mt-8 space-y-5">
                         <div>
-                            <label
-                                htmlFor="email"
-                                className="mb-2 block text-sm font-medium"
-                            >
+                            <label htmlFor="email" className="mb-2 block text-sm font-medium">
                                 メールアドレス
                             </label>
                             <input
@@ -147,17 +133,18 @@ export default function LoginPage() {
                                 className="w-full rounded-lg border border-stone-300 bg-transparent px-3 py-3 outline-none focus:border-amber-700 dark:border-stone-700"
                             />
                             {errors.email && (
-                                <p id="email-error" role="alert" className="mt-1 text-sm text-red-600">
+                                <p
+                                    id="email-error"
+                                    role="alert"
+                                    className="mt-1 text-sm text-red-600"
+                                >
                                     {errors.email}
                                 </p>
                             )}
                         </div>
 
                         <div>
-                            <label
-                                htmlFor="password"
-                                className="mb-2 block text-sm font-medium"
-                            >
+                            <label htmlFor="password" className="mb-2 block text-sm font-medium">
                                 パスワード
                             </label>
                             <div className="relative">
@@ -202,7 +189,10 @@ export default function LoginPage() {
                             <div role="alert" className="text-sm text-red-600">
                                 <p>{errors.form}</p>
                                 {emailUnverified && (
-                                    <Link href="/verify-email" className="mt-2 inline-block underline">
+                                    <Link
+                                        href="/verify-email"
+                                        className="mt-2 inline-block underline"
+                                    >
                                         認証メールを再送する
                                     </Link>
                                 )}
@@ -211,8 +201,7 @@ export default function LoginPage() {
 
                         {success && (
                             <p role="status" className="text-sm text-green-700 dark:text-green-400">
-                                ログインに成功しました。
-                                画面を移動しています。
+                                ログインに成功しました。 画面を移動しています。
                             </p>
                         )}
 

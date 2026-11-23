@@ -1,11 +1,8 @@
-
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
-    getSession: vi.fn(
-        async (): Promise<{ user: { id: string } } | null> => null,
-    ),
-    skipOnboardingStep1: vi.fn(async (_userId: string): Promise<void> => {}),
+    getSession: vi.fn(async (): Promise<{ user: { id: string } } | null> => null),
+    skipOnboardingStep1: vi.fn<(userId: string) => Promise<void>>(),
 }));
 
 vi.mock("next/headers", () => ({
@@ -51,25 +48,20 @@ describe("skipOnboardingStep1Action", () => {
         const result = await skipOnboardingStep1Action();
 
         expect(result).toEqual({ success: true });
-        expect(mocks.skipOnboardingStep1).toHaveBeenCalledExactlyOnceWith(
-            "user-123",
-        );
+        expect(mocks.skipOnboardingStep1).toHaveBeenCalledExactlyOnceWith("user-123");
     });
 
     it("更新失敗時は共通エラーを返す", async () => {
         mocks.getSession.mockResolvedValue({
             user: { id: "user-123" },
         });
-        mocks.skipOnboardingStep1.mockRejectedValue(
-            new Error("Database error"),
-        );
+        mocks.skipOnboardingStep1.mockRejectedValue(new Error("Database error"));
 
         const result = await skipOnboardingStep1Action();
 
         expect(result).toEqual({
             success: false,
-            message:
-                "処理を完了できませんでした。ページを再読み込みしてお試しください。",
+            message: "処理を完了できませんでした。ページを再読み込みしてお試しください。",
         });
     });
 });

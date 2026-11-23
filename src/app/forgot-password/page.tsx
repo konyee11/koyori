@@ -1,4 +1,3 @@
-
 "use client";
 
 import { useRef, useState, type SubmitEvent } from "react";
@@ -47,22 +46,16 @@ export default function ForgotPasswordPage() {
 
             if (error) {
                 if (error.status === 429) {
-                    setFormError(
-                        "短時間に操作が集中しました。時間をおいてお試しください。"
-                    );
+                    setFormError("短時間に操作が集中しました。時間をおいてお試しください。");
                 } else {
-                    setFormError(
-                        "申請を受け付けられませんでした。時間をおいてお試しください。"
-                    );
+                    setFormError("申請を受け付けられませんでした。時間をおいてお試しください。");
                 }
                 return;
             }
 
             setSuccess(true);
         } catch {
-            setFormError(
-                "通信エラーが発生しました。もう一度お試しください。"
-            );
+            setFormError("通信エラーが発生しました。もう一度お試しください。");
         } finally {
             submittingRef.current = false;
             setIsSubmitting(false);
@@ -84,9 +77,7 @@ export default function ForgotPasswordPage() {
                 <div className="rounded-2xl border border-stone-200 bg-white p-8 shadow-sm dark:border-stone-800 dark:bg-stone-900">
                     {success ? (
                         <div role="status" className="space-y-5 text-center">
-                            <h1 className="text-2xl font-semibold">
-                                メールをご確認ください
-                            </h1>
+                            <h1 className="text-2xl font-semibold">メールをご確認ください</h1>
 
                             <p className="text-sm leading-7 text-stone-600 dark:text-stone-400">
                                 再設定メールの申請を受け付けました。
@@ -119,11 +110,7 @@ export default function ForgotPasswordPage() {
                                 パスワード再設定用のリンクをお送りします。
                             </p>
 
-                            <form
-                                onSubmit={handleSubmit}
-                                noValidate
-                                className="mt-8 space-y-5"
-                            >
+                            <form onSubmit={handleSubmit} noValidate className="mt-8 space-y-5">
                                 <div>
                                     <label
                                         htmlFor="email"
@@ -146,9 +133,7 @@ export default function ForgotPasswordPage() {
                                             setFormError("");
                                         }}
                                         aria-invalid={Boolean(emailError)}
-                                        aria-describedby={
-                                            emailError ? "email-error" : undefined
-                                        }
+                                        aria-describedby={emailError ? "email-error" : undefined}
                                         className="w-full rounded-lg border border-stone-300 bg-transparent px-3 py-3 outline-none focus:border-amber-700 dark:border-stone-700"
                                     />
 
@@ -174,9 +159,7 @@ export default function ForgotPasswordPage() {
                                     disabled={isSubmitting}
                                     className="w-full rounded-lg bg-amber-900 px-4 py-3 font-medium text-white hover:bg-amber-950 disabled:opacity-50"
                                 >
-                                    {isSubmitting
-                                        ? "送信中..."
-                                        : "再設定メールを送信する"}
+                                    {isSubmitting ? "送信中..." : "再設定メールを送信する"}
                                 </button>
                             </form>
                         </>
