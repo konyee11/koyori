@@ -2,8 +2,37 @@ import { betterAuth } from "better-auth";
 import { drizzleAdapter } from "@better-auth/drizzle-adapter";
 import { db } from "@/db/client";
 import * as authSchema from "@/db/auth-schema";
+import { APIError, createAuthMiddleware } from "better-auth/api";
+import { usernameSchema } from "@/features/auth/schemas/username";
+import { sendVerificationEmail } from "@/features/auth/lib/send-verification-email";
 
 export const auth = betterAuth({
+    hooks: {
+        before: createAuthMiddleware(async (ctx) => {
+            if (ctx.path !== "/sign-up/email") {
+                return;
+            }
+
+            const result = usernameSchema.safeParse(ctx.body?.name);
+
+            if (!result.success) {
+                throw new APIError("BAD_REQUEST", {
+                    message: result.error.issues[0]?.message ?? "ユーザー名が不正です",
+                });
+            }
+
+            return {
+                context: {
+                    ...ctx,
+                    body: {
+                        ...ctx.body,
+                        name: result.data,
+                    },
+                },
+            };
+        }),
+    },
+
     database: drizzleAdapter(db, {
         provider: "pg",
         schema: authSchema,
@@ -23,6 +52,13 @@ export const auth = betterAuth({
         sendOnSignUp: true,
         sendOnSignIn: false,
         autoSignInAfterVerification: false,
+
+        sendVerificationEmail: async ({ user, url }) => {
+            await sendVerificationEmail({
+                to: user.email,
+                url,
+            });
+        },
     },
 
     user: {
