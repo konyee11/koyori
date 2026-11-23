@@ -7,6 +7,7 @@ import { auth } from "@/lib/auth";
 import { db } from "@/db/client";
 import { user } from "@/db/auth-schema";
 import { LogoutButton } from "@/features/auth/components/logout-button";
+import { SkipStep1Button } from "@/features/onboarding/components/skip-step1-button";
 
 export const instant = false;
 
@@ -67,6 +68,7 @@ export default async function OnboardingPage() {
             <p className="text-sm text-stone-500">
                 ※ 初回設定機能は後続Issueで実装します。
             </p>
+            {isStep1 && <SkipStep1Button />}
         </main>
     );
 }
