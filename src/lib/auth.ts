@@ -5,6 +5,7 @@ import * as authSchema from "@/db/auth-schema";
 import { APIError, createAuthMiddleware } from "better-auth/api";
 import { usernameSchema } from "@/features/auth/schemas/username";
 import { sendVerificationEmail } from "@/features/auth/lib/send-verification-email";
+import { sendResetPasswordEmail } from "@/features/auth/lib/send-reset-password-email";
 
 export const auth = betterAuth({
     hooks: {
@@ -46,6 +47,13 @@ export const auth = betterAuth({
         minPasswordLength: 12,
         maxPasswordLength: 128,
         revokeSessionsOnPasswordReset: true,
+
+        sendResetPassword: async ({ user, url }) => {
+            await sendResetPasswordEmail({
+                to: user.email,
+                url,
+            })
+        }
     },
 
     emailVerification: {
