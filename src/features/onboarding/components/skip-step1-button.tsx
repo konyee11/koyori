@@ -26,9 +26,7 @@ export function SkipStep1Button() {
 
             window.location.replace("/receive");
         } catch {
-            setErrorMessage(
-                "通信エラーが発生しました。ページを再読み込みしてお試しください。"
-            );
+            setErrorMessage("通信エラーが発生しました。ページを再読み込みしてお試しください。");
         } finally {
             submittingRef.current = false;
             setIsSubmitting(false);
@@ -43,9 +41,7 @@ export function SkipStep1Button() {
                 disabled={isSubmitting}
                 className="rounded-lg border border-stone-300 px-6 py-3 text-sm font-medium hover:bg-stone-100 disabled:opacity-50 dark:border-stone-700 dark:hover:bg-stone-800"
             >
-                {isSubmitting
-                    ? "処理中..."
-                    : "後で登録する（スキップ）"}
+                {isSubmitting ? "処理中..." : "後で登録する（スキップ）"}
             </button>
 
             {errorMessage && (

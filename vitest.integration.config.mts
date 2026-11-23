@@ -1,6 +1,6 @@
-import {loadEnvFile} from "node:process";
-import {fileURLToPath} from "node:url";
-import {defineConfig} from "vitest/config";
+import { loadEnvFile } from "node:process";
+import { fileURLToPath } from "node:url";
+import { defineConfig } from "vitest/config";
 
 // 開発環境の接続情報を読み込む
 loadEnvFile(".env.local");
@@ -20,9 +20,7 @@ if (
     (url.port !== "" && url.port !== "5432") ||
     url.pathname !== "/koyori"
 ) {
-    throw new Error(
-        "結合テストはローカルのkoyori DB設定からのみ実行できます"
-    );
+    throw new Error("結合テストはローカルのkoyori DB設定からのみ実行できます");
 }
 
 // 結合テスト用DBへ切り替える

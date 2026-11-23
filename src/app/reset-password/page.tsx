@@ -1,4 +1,3 @@
-
 "use client";
 
 import { Suspense, useRef, useState, type SubmitEvent } from "react";
@@ -52,16 +51,12 @@ function ResetPasswordForm() {
 
             if (error) {
                 if (error.status === 429) {
-                    setFormError(
-                        "操作回数が上限に達しました。時間をおいてお試しください。"
-                    );
+                    setFormError("操作回数が上限に達しました。時間をおいてお試しください。");
                 } else if (error.code === "INVALID_TOKEN") {
                     setInvalidToken(true);
                     setPassword("");
                 } else {
-                    setFormError(
-                        "パスワードを変更できませんでした。もう一度お試しください。"
-                    );
+                    setFormError("パスワードを変更できませんでした。もう一度お試しください。");
                 }
                 return;
             }
@@ -69,9 +64,7 @@ function ResetPasswordForm() {
             setPassword("");
             window.location.replace("/reset-password/success");
         } catch {
-            setFormError(
-                "通信エラーが発生しました。もう一度お試しください。"
-            );
+            setFormError("通信エラーが発生しました。もう一度お試しください。");
         } finally {
             submittingRef.current = false;
             setIsSubmitting(false);
@@ -93,11 +86,12 @@ function ResetPasswordForm() {
                 <div className="rounded-2xl border border-stone-200 bg-white p-8 shadow-sm dark:border-stone-800 dark:bg-stone-900">
                     {linkInvalid ? (
                         <div className="space-y-5 text-center">
-                            <h1 className="text-2xl font-semibold">
-                                リンクを利用できません
-                            </h1>
+                            <h1 className="text-2xl font-semibold">リンクを利用できません</h1>
 
-                            <p role="alert" className="text-sm leading-7 text-stone-600 dark:text-stone-400">
+                            <p
+                                role="alert"
+                                className="text-sm leading-7 text-stone-600 dark:text-stone-400"
+                            >
                                 この再設定リンクは利用できません。
                                 有効期限切れ、または使用済みの可能性があります。
                             </p>
@@ -119,11 +113,7 @@ function ResetPasswordForm() {
                                 新しいパスワードを12〜128文字で入力してください。
                             </p>
 
-                            <form
-                                onSubmit={handleSubmit}
-                                noValidate
-                                className="mt-8 space-y-5"
-                            >
+                            <form onSubmit={handleSubmit} noValidate className="mt-8 space-y-5">
                                 <div>
                                     <label
                                         htmlFor="password"
@@ -192,9 +182,7 @@ function ResetPasswordForm() {
                                     disabled={isSubmitting}
                                     className="w-full rounded-lg bg-amber-900 px-4 py-3 font-medium text-white hover:bg-amber-950 disabled:opacity-50"
                                 >
-                                    {isSubmitting
-                                        ? "変更中..."
-                                        : "パスワードを変更する"}
+                                    {isSubmitting ? "変更中..." : "パスワードを変更する"}
                                 </button>
                             </form>
                         </>
@@ -216,11 +204,13 @@ function ResetPasswordForm() {
 
 export default function ResetPasswordPage() {
     return (
-        <Suspense fallback={
-                      <main className="flex min-h-screen items-center justify-center">
-                          リンクを確認しています...
-                      </main>
-                  }>
+        <Suspense
+            fallback={
+                <main className="flex min-h-screen items-center justify-center">
+                    リンクを確認しています...
+                </main>
+            }
+        >
             <ResetPasswordForm />
         </Suspense>
     );

@@ -52,8 +52,8 @@ export const auth = betterAuth({
             await sendResetPasswordEmail({
                 to: user.email,
                 url,
-            })
-        }
+            });
+        },
     },
 
     emailVerification: {

@@ -6,9 +6,9 @@ type SendVerificationEmailParams = {
 };
 
 export async function sendVerificationEmail({
-                                                to,
-                                                url,
-                                            }: SendVerificationEmailParams): Promise<void> {
+    to,
+    url,
+}: SendVerificationEmailParams): Promise<void> {
     const apiKey = process.env.RESEND_API_KEY;
     const from = process.env.RESEND_FROM_EMAIL;
 

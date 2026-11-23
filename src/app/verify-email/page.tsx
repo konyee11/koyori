@@ -6,12 +6,7 @@ import { z } from "zod";
 
 import { authClient } from "@/lib/auth-client";
 
-type ResendStatus =
-    | "idle"
-    | "accepted"
-    | "invalid-email"
-    | "rate-limit"
-    | "error";
+type ResendStatus = "idle" | "accepted" | "invalid-email" | "rate-limit" | "error";
 
 export default function VerifyEmailPage() {
     const emailRef = useRef<HTMLInputElement>(null);
@@ -78,9 +73,7 @@ export default function VerifyEmailPage() {
                 </div>
 
                 <div className="rounded-2xl border border-stone-200 bg-white p-8 shadow-sm dark:border-stone-800 dark:bg-stone-900">
-                    <h1 className="text-center text-2xl font-semibold">
-                        メールをご確認ください
-                    </h1>
+                    <h1 className="text-center text-2xl font-semibold">メールをご確認ください</h1>
 
                     <p className="mt-4 text-sm leading-7 text-stone-600 dark:text-stone-400">
                         新規登録後は、認証メールに記載されたリンクから
@@ -89,16 +82,12 @@ export default function VerifyEmailPage() {
                     </p>
 
                     <p className="mt-4 text-sm leading-7 text-stone-600 dark:text-stone-400">
-                        メールが届かない場合は、迷惑メールフォルダも
-                        ご確認ください。
+                        メールが届かない場合は、迷惑メールフォルダも ご確認ください。
                     </p>
 
                     <form onSubmit={handleResend} noValidate className="mt-8 space-y-4">
                         <div>
-                            <label
-                                htmlFor="email"
-                                className="mb-2 block text-sm font-medium"
-                            >
+                            <label htmlFor="email" className="mb-2 block text-sm font-medium">
                                 送信先メールアドレス
                             </label>
 

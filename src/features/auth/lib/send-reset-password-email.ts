@@ -6,9 +6,9 @@ type SendResetPasswordEmailParams = {
 };
 
 export async function sendResetPasswordEmail({
-                                                 to,
-                                                 url,
-                                             }: SendResetPasswordEmailParams): Promise<void> {
+    to,
+    url,
+}: SendResetPasswordEmailParams): Promise<void> {
     const apiKey = process.env.RESEND_API_KEY;
     const from = process.env.RESEND_FROM_EMAIL;
 

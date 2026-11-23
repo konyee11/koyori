@@ -1,4 +1,3 @@
-
 import Link from "next/link";
 
 export default function ResetPasswordSuccessPage() {
@@ -15,13 +14,9 @@ export default function ResetPasswordSuccessPage() {
                 </div>
 
                 <div className="rounded-2xl border border-stone-200 bg-white p-8 text-center shadow-sm dark:border-stone-800 dark:bg-stone-900">
-                    <div className="mb-5 text-4xl text-green-700 dark:text-green-400">
-                        ✓
-                    </div>
+                    <div className="mb-5 text-4xl text-green-700 dark:text-green-400">✓</div>
 
-                    <h1 className="text-2xl font-semibold">
-                        パスワードを変更しました
-                    </h1>
+                    <h1 className="text-2xl font-semibold">パスワードを変更しました</h1>
 
                     <p className="mt-4 text-sm leading-7 text-stone-600 dark:text-stone-400">
                         パスワードの変更が完了しました。

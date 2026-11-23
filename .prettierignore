@@ -1,0 +1,22 @@
+# Dependencies
+node_modules/
+
+# Next.js / Build
+.next/
+build/
+coverage/
+.vercel/
+
+# Generated files
+drizzle/
+next-env.d.ts
+*.tsbuildinfo
+
+# Package manager
+pnpm-lock.yaml
+
+# IDE
+.idea/
+
+# Environment variables
+.env*
