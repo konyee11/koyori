@@ -15,6 +15,13 @@
       "when": 1795316874053,
       "tag": "0001_blue_skrulls",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1795481677255,
+      "tag": "0002_brave_puppet_master",
+      "breakpoints": true
     }
   ]
 }

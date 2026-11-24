@@ -1,5 +1,6 @@
 import { sql } from "drizzle-orm";
-import { check, pgTable, text, timestamp, uuid } from "drizzle-orm/pg-core";
+import { check, pgTable, text, timestamp, unique, uuid } from "drizzle-orm/pg-core";
+import { user } from "./auth-schema";
 
 export const books = pgTable(
     "books",
@@ -16,5 +17,46 @@ export const books = pgTable(
     },
     (table) => [
         check("books_google_volume_id_not_blank", sql`${table.googleVolumeId} ~ '[^[:space:]]'`),
+    ],
+);
+
+export const readingRecords = pgTable(
+    "reading_records",
+    {
+        id: uuid("id").defaultRandom().primaryKey(),
+
+        userId: text("user_id")
+            .notNull()
+            .references(() => user.id, { onDelete: "cascade" }),
+
+        bookId: uuid("book_id")
+            .notNull()
+            .references(() => books.id, { onDelete: "restrict" }),
+
+        sourceLetterId: uuid("source_letter_id"),
+
+        status: text("status").notNull(),
+
+        finishedAt: timestamp("finished_at", {
+            withTimezone: true,
+        }),
+    },
+    (table) => [
+        unique("reading_records_user_book_unique").on(table.userId, table.bookId),
+
+        unique("reading_records_user_id_unique").on(table.userId, table.id),
+
+        unique("reading_records_id_source_letter_unique").on(table.id, table.sourceLetterId),
+
+        check("reading_records_status_valid", sql`${table.status} IN ('want_to_read', 'finished')`),
+
+        check(
+            "reading_records_status_finished_at_consistent",
+            sql`(
+        (${table.status} = 'want_to_read' AND ${table.finishedAt} IS NULL)
+        OR
+        (${table.status} = 'finished' AND ${table.finishedAt} IS NOT NULL)
+      )`,
+        ),
     ],
 );
