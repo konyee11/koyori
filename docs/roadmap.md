@@ -3,7 +3,7 @@
 > **目的**：あなたの一冊が、誰かの次の一冊に。確定したMVPを、安全に動作するWebサービスとして完成・公開し、就職活動で設計・実装・テスト・運用を説明できる状態にする。
 > **更新**：2026-11-24 全面再構成・主要図解3枚の保存／埋め込み完了。正式設計書01〜06の整理とSVG55枚のGitHub保存を完了。2026-11-28、Issue #24で正式設計書・ADR・図解をKoyoriリポジトリのdocs/に移行。
 > **正本**：業務仕様は[01_要件定義](requirements.md)、技術と責務は[02_基本設計](design/architecture.md)、DBは[03_データベース設計](design/database.md)、画面は[04_画面設計](design/ui.md)、API契約は[05_API設計](design/api/README.md)。本書は工程・依存・着手条件・終了条件を管理する。実装進捗はアプリの[GitHub Issues](https://github.com/konyee11/koyori/issues)・PR・テスト記録を正本とする。
-> **現在の着手対象**：P01の[Issue #16](https://github.com/konyee11/koyori/issues/16)は[PR #22](https://github.com/konyee11/koyori/pull/22)のマージ・クローズまで完了。P02の[#17](https://github.com/konyee11/koyori/issues/17)（UX）は2026-11-26に最終レビュー合格・クローズ。次はP03の[#18](https://github.com/konyee11/koyori/issues/18)（UI設計）→[#19](https://github.com/konyee11/koyori/issues/19)（共通UI実装）→機能実装へ進む。[#20](https://github.com/konyee11/koyori/issues/20)（保護付き検証環境）は並行可能。一般公開の判定は[Issue #10](https://github.com/konyee11/koyori/issues/10)。
+> **現在の着手対象**：P01の[Issue #16](https://github.com/konyee11/koyori/issues/16)は[PR #22](https://github.com/konyee11/koyori/pull/22)のマージ・クローズまで完了。P02の[#17](https://github.com/konyee11/koyori/issues/17)（UX）は2026-11-26に最終レビュー合格・クローズ。P03の主経路は [#18](https://github.com/konyee11/koyori/issues/18) → [#19](https://github.com/konyee11/koyori/issues/19) → [#28](https://github.com/konyee11/koyori/issues/28) → [#29](https://github.com/konyee11/koyori/issues/29)。機能実装への着手条件は第4章を参照する。[#20](https://github.com/konyee11/koyori/issues/20)（保護付き検証環境）は並行可能。一般公開の判定は[Issue #10](https://github.com/konyee11/koyori/issues/10)。
 
 ---
 
@@ -79,30 +79,33 @@
 
 P01・P02は完了済みの工程として第4章に履歴を残す。Milestoneは製品の到達目標を示し、着手順と並行可否は第2.2節と各工程に従う。
 
-| Milestone                 | 対応工程・Issue                                                                         |
-| ------------------------- | --------------------------------------------------------------------------------------- |
-| M1 Development Foundation | P03〜P06、[Issue #23](https://github.com/konyee11/koyori/issues/23)（ランタイムの統一） |
-| M2 Core Experience        | P07〜P09                                                                                |
-| M3 MVP Feature Complete   | P10〜P13                                                                                |
-| M4 MVP Release            | P14〜P15                                                                                |
-| M5 Post-MVP               | 必要になった段階で具体化                                                                |
+| Milestone                                                                   | 対応工程・Issue                                                                                                                                                    |
+| --------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| [M1 Development Foundation](https://github.com/konyee11/koyori/milestone/1) | P03〜P06、[#23](https://github.com/konyee11/koyori/issues/23)（ランタイム管理の統一）、[#30](https://github.com/konyee11/koyori/issues/30)（CI・セキュリティ基盤） |
+| [M2 Core Experience](https://github.com/konyee11/koyori/milestone/2)        | P07〜P09                                                                                                                                                           |
+| [M3 MVP Feature Complete](https://github.com/konyee11/koyori/milestone/3)   | P10〜P13                                                                                                                                                           |
+| [M4 MVP Release](https://github.com/konyee11/koyori/milestone/4)            | P14〜P15                                                                                                                                                           |
+
+M1の #23・#30 はP03の主経路と独立した基盤作業として追跡する。MVP公開後の改善は必要になった段階で具体化する。
+
+日常のStatus・Priority・Milestoneの割り当ては[Koyori Development](https://github.com/users/konyee11/projects/2)で管理する。
 
 ## 3. 現在の進捗と次の着手対象（2026-11-28確認）
 
 アプリmain確認時点：[37b57714f9348819e9698c9e328b03459b0c0b7d](https://github.com/konyee11/koyori/tree/37b57714f9348819e9698c9e328b03459b0c0b7d)。
 
-| 対象                                           | 状態・根拠                                                                                                   | 引継ぎ                                                                                                                                                                                       |
-| ---------------------------------------------- | ------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Next.js・DB接続・CI                            | #1・#2・#3クローズ、コードあり                                                                               | Node.js／README／環境変数サンプルの整合、環境別検証                                                                                                                                          |
-| 登録・メール認証・ログイン・ログアウト・再設定 | #4・#5・#7クローズ、Better Auth 1.7.26と画面あり                                                             | 実DB／E2E・全Session失効・認証制限・本番メール送信、標準HTTP入口の迂回防止                                                                                                                   |
-| STEP 1スキップ                                 | #9クローズ、PR #12。単体3件・PostgreSQL結合6件成功の記録                                                     | 共通ActionResultへ統一、複数タブ・通信断、後続の登録／STEP 2と接続                                                                                                                           |
-| Book・Google Books Service                     | #14クローズ、PR #15。Book3列・書誌検索／詳細Service、モックテスト                                            | 実通信、GET入口・認証／進捗・本人状態・レート制限、UI／一括登録                                                                                                                              |
-| ReadingRecord                                  | #16完了。PR #22マージ済み。6列・3 UNIQUE・2 CHECK・2 FK、実DB結合テスト7件、空DBからの移行再現・CI成功       | 推薦元の必須複合FK2本はP08（[#21](https://github.com/konyee11/koyori/issues/21)）。既存データを保持した移行の独立した前後比較と業務Service／E2Eは未実施                                      |
-| 正式設計書01〜05                               | 本文整理・主要図解52枚のGitHub保存済み、ADR-001〜019（2026-11-26）                                           | [Issue #24](https://github.com/konyee11/koyori/issues/24)で本書・API分冊・ADR・図解を同じリポジトリに移行。未実装の機能／制約は検証済みと扱わない                                            |
-| UX/UI・共通UI                                  | P02完了（#17クローズ、FigJam 10セクション44図）。P03未着手、shadcn/ui・Motion・Storybook未導入（2026-11-26） | P02・P03（[#17](https://github.com/konyee11/koyori/issues/17)・[#18](https://github.com/konyee11/koyori/issues/18)・[#19](https://github.com/konyee11/koyori/issues/19)）。Figmaと実装を連携 |
-| 一般公開                                       | #10オープン、判定未実施                                                                                      | P04（[#20](https://github.com/konyee11/koyori/issues/20)）・P15（[#10](https://github.com/konyee11/koyori/issues/10)）。外部環境稼働・保護設定は未確認                                       |
+| 対象                                           | 状態・根拠                                                                                             | 引継ぎ                                                                                                                                                  |
+| ---------------------------------------------- | ------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Next.js・DB接続・CI                            | #1・#2・#3クローズ、コードあり                                                                         | Node.js／README／環境変数サンプルの整合、環境別検証                                                                                                     |
+| 登録・メール認証・ログイン・ログアウト・再設定 | #4・#5・#7クローズ、Better Auth 1.7.26と画面あり                                                       | 実DB／E2E・全Session失効・認証制限・本番メール送信、標準HTTP入口の迂回防止                                                                              |
+| STEP 1スキップ                                 | #9クローズ、PR #12。単体3件・PostgreSQL結合6件成功の記録                                               | 共通ActionResultへ統一、複数タブ・通信断、後続の登録／STEP 2と接続                                                                                      |
+| Book・Google Books Service                     | #14クローズ、PR #15。Book3列・書誌検索／詳細Service、モックテスト                                      | 実通信、GET入口・認証／進捗・本人状態・レート制限、UI／一括登録                                                                                         |
+| ReadingRecord                                  | #16完了。PR #22マージ済み。6列・3 UNIQUE・2 CHECK・2 FK、実DB結合テスト7件、空DBからの移行再現・CI成功 | 推薦元の必須複合FK2本はP08（[#21](https://github.com/konyee11/koyori/issues/21)）。既存データを保持した移行の独立した前後比較と業務Service／E2Eは未実施 |
+| 正式設計書01〜05                               | 本文整理・主要図解52枚のGitHub保存済み、ADR-001〜019（2026-11-26）                                     | [Issue #24](https://github.com/konyee11/koyori/issues/24)で本書・API分冊・ADR・図解を同じリポジトリに移行。未実装の機能／制約は検証済みと扱わない       |
+| UX/UI・共通UI                                  | P02完了（#17クローズ、FigJam 10セクション44図）。shadcn/ui・Motion・Storybookは基準時点で未導入        | P03のIssueと着手条件は第4章を参照                                                                                                                       |
+| 一般公開                                       | #10オープン、判定未実施                                                                                | P04（[#20](https://github.com/konyee11/koyori/issues/20)）・P15（[#10](https://github.com/konyee11/koyori/issues/10)）。外部環境稼働・保護設定は未確認  |
 
-**直近の作業（P03）**：#16はPR #22でmainへ反映済み。#17は主要ジャーニー・ユーザーフロー・情報設計・MVP簡素化レビュー・UI選定方針・旧記述整理を終え、[最終レビュー](https://github.com/konyee11/koyori/issues/17#issuecomment-7177705950)で合格・クローズ。#18から具体的なUI設計を開始する。確定業務仕様の変更や全画面の先行完成は行わない。#20の保護付き検証環境は独立した工程として並行可能。
+**P03への引継ぎ**：#17の[最終レビュー](https://github.com/konyee11/koyori/issues/17#issuecomment-7177705950)で確定した主要導線・情報設計・UI選定方針を引き継ぐ。#20の保護付き検証環境は独立した工程として並行可能。
 
 ## 4. 工程別の作業・完了条件
 
@@ -122,8 +125,11 @@ P01・P02は完了済みの工程として第4章に履歴を残す。Milestone�
 
 ### P03｜UI設計・共通UI実装（Figma／Storybook）
 
-- 実在Issue：[#18](https://github.com/konyee11/koyori/issues/18)（前半（Figma設計））、[#19](https://github.com/konyee11/koyori/issues/19)（後半：共通UI実装）。
-- #19の作業は、UIライブラリ・Storybook・Motion基盤、共通UI・テーマ・デザイントークン、アプリシェル・ナビゲーションの3件に分割予定。新規Issueは次工程で確定する。
+- 主経路：[#18](https://github.com/konyee11/koyori/issues/18) → [#19](https://github.com/konyee11/koyori/issues/19) → [#28](https://github.com/konyee11/koyori/issues/28) → [#29](https://github.com/konyee11/koyori/issues/29)。
+    - [#18](https://github.com/konyee11/koyori/issues/18) FigmaでのUI設計
+    - [#19](https://github.com/konyee11/koyori/issues/19) shadcn/ui・Storybook・Motion基盤
+    - [#28](https://github.com/konyee11/koyori/issues/28) 共通UI・テーマ・デザイントークン
+    - [#29](https://github.com/konyee11/koyori/issues/29) アプリシェル・ナビゲーション
 - 対象：Koyori — UI Design（Figma Design）、主要画面のワイヤーフレーム、色・書体・余白・境界・テーマ等の最小限のトークン、アプリシェル・ナビ・ボタン・フォーム・カード・ダイアログ・状態表示。封筒・便箋・書籍カードは必要時に詳細化する。
 - 実装：現行Next.js／React／Tailwindとの互換性を確認してshadcn/ui・Storybook・Motionを導入（Motion採用方針は2026-11-26確定）。UIプリミティブはBase UIを第一候補に原則一系統へ統一。Eased UIのMIT対象無料部品を共通UIの第一候補とし、LPはMotion Primitives・Magic UIのMIT対象公開部品を優先候補とする。Animate UI・React Bits・Aceternity UIはライセンス方針により候補から除外。補完候補も寛容なライセンスの範囲で部品単位に比較する。追加の外部UI部品はデザイン・ライセンス（ソース公開条件含む）・依存関係・保守性を比較し必要なもののみ採用。各画面はKoyori共通部品を利用し、不要なラッパーや全件自動置換は避ける。色・書体・余白・角丸・影・動きの最小限のトークンを共有する。代表部品でReduced Motion・PC／スマートフォン・キーボード・フォーカス・両テーマ・ビルド・表示性能を検証し、結果を記録する。実際のReact部品を独立表示。RTLは必要な操作・状態テストに導入する。初期HTMLのlang・メタ情報・トップページを修正。
 - テーマ：ライト／ダーク、OS初期値と利用者選択の保持、ヘッダー切替。PC／スマートフォン、キーボード、フォーカス、コントラスト。

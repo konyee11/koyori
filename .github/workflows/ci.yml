@@ -9,9 +9,30 @@ on:
 permissions:
     contents: read
 
+concurrency:
+    group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.run_id }}
+    cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
     quality:
         runs-on: ubuntu-latest
+        env:
+            # This credential is only valid for the disposable job service.
+            KOYORI_CI_DB_PASSWORD: ci-${{ github.run_id }}-${{ github.run_attempt }}
+        services:
+            postgres:
+                image: postgres:17
+                env:
+                    POSTGRES_USER: koyori_ci
+                    POSTGRES_PASSWORD: ${{ env.KOYORI_CI_DB_PASSWORD }}
+                    POSTGRES_DB: koyori_test
+                ports:
+                    - "127.0.0.1:5432:5432"
+                options: >-
+                    --health-cmd "pg_isready -h 127.0.0.1 -U koyori_ci -d koyori_test"
+                    --health-interval 5s
+                    --health-timeout 5s
+                    --health-retries 10
 
         steps:
             - name: Checkout
@@ -42,3 +63,83 @@ jobs:
 
             - name: Test
               run: pnpm test
+
+            - name: Migrate and test PostgreSQL
+              shell: bash
+              run: |
+                  if [[ -e .env.local || -L .env.local ]]; then
+                      echo "::error::.env.local must not already exist in CI."
+                      exit 1
+                  fi
+                  umask 077
+                  unset DATABASE_URL
+                  # The existing guards validate /koyori and then switch to /koyori_test.
+                  (set -o noclobber; printf 'DATABASE_URL=postgresql://koyori_ci:%s@127.0.0.1:5432/koyori\n' "$KOYORI_CI_DB_PASSWORD" > .env.local)
+                  trap 'rm -f -- .env.local' EXIT
+                  pnpm exec drizzle-kit migrate --config drizzle.test.config.ts
+                  pnpm test:integration
+
+    secret-scan:
+        runs-on: ubuntu-latest
+        steps:
+            - name: Checkout
+              uses: actions/checkout@v7
+              with:
+                  fetch-depth: 0
+                  persist-credentials: false
+
+            - name: Install Gitleaks CLI
+              shell: bash
+              run: |
+                  install_dir="$RUNNER_TEMP/gitleaks"
+                  mkdir -p "$install_dir"
+                  archive="$install_dir/gitleaks.tar.gz"
+                  curl --fail --silent --show-error --location --retry 3 \
+                      --output "$archive" \
+                      https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_linux_x64.tar.gz
+                  printf '%s  %s\n' 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb "$archive" | sha256sum --check --status
+                  tar -xzf "$archive" -C "$install_dir" gitleaks
+
+            - name: Scan Git history for secrets
+              shell: bash
+              env:
+                  BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+                  HEAD_SHA: ${{ github.sha }}
+              run: |
+                  if ! [[ "$BASE_SHA" =~ ^[a-f0-9]{40}$ && "$HEAD_SHA" =~ ^[a-f0-9]{40}$ && "$BASE_SHA" != "$HEAD_SHA" ]] ||
+                     [[ "$(git rev-parse --is-shallow-repository 2>/dev/null)" != false ]] ||
+                     [[ "$(git rev-parse --verify HEAD 2>/dev/null)" != "$HEAD_SHA" ]] ||
+                     ! git merge-base --is-ancestor "$BASE_SHA" "$HEAD_SHA" >/dev/null 2>&1; then
+                      echo "::error::Cannot verify the Git history or commit range for the secret scan."
+                      exit 1
+                  fi
+
+                  scan_dir="$(mktemp -d "$RUNNER_TEMP/gitleaks-scan.XXXXXXXX")"
+                  trap 'rm -rf -- "$scan_dir"' EXIT
+                  # Run Git separately so Gitleaks cannot mask its failure (gitleaks#2129).
+                  # Compare merges with their first parent without restricting the commit walk.
+                  if ! git log --format=medium --patch --unified=0 --full-history --diff-merges=first-parent \
+                       --no-color --no-show-signature --no-ext-diff --no-textconv --no-renames \
+                       "$BASE_SHA..$HEAD_SHA" -- > "$scan_dir/git.patch" 2> "$scan_dir/git-errors" ||
+                     [[ -s "$scan_dir/git-errors" ]] || ! grep -Fxq "commit $HEAD_SHA" "$scan_dir/git.patch"; then
+                      echo "::error::Cannot obtain the Git patches for the secret scan."
+                      exit 1
+                  fi
+
+                  # Scan outside the checkout so only the CLI default rules and exclusions apply.
+                  cd "$scan_dir" || exit 1
+                  unset GITLEAKS_CONFIG GITLEAKS_CONFIG_TOML
+                  patch_bytes="$(wc -c < git.patch | tr -d '[:space:]')"
+                  scan_status=0
+                  "$RUNNER_TEMP/gitleaks/gitleaks" stdin --redact=100 --no-banner --no-color --log-level info \
+                      --ignore-gitleaks-allow --exit-code 42 < git.patch > scan.log 2>&1 || scan_status=$?
+                  if [[ "$scan_status" == 42 ]]; then
+                      echo "::error::Gitleaks detected potential secrets in the Git commit range."
+                      exit 42
+                  fi
+                  if [[ "$scan_status" != 0 ]] || ! grep -Fq " INF scanned ~$patch_bytes bytes (" scan.log ||
+                     ! grep -Eq ' INF no leaks found$' scan.log; then
+                      echo "::error::Gitleaks did not complete the Git history scan."
+                      exit 1
+                  fi
+                  echo "Gitleaks scanned the Git commit range without findings."

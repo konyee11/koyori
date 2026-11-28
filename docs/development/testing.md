@@ -4,19 +4,25 @@
 
 ## テストの責務と導入状況
 
-| 手段                        | 確認すること                                             | 現状                                                                          |
-| --------------------------- | -------------------------------------------------------- | ----------------------------------------------------------------------------- |
-| TypeScript                  | 型の整合性                                               | `pnpm typecheck`                                                              |
-| ESLint・Prettier            | コード品質・書式                                         | `pnpm lint`、`pnpm format:check`                                              |
-| Vitest単体                  | 業務ルール、入力検証、データ変換                         | `pnpm test`                                                                   |
-| 実PostgreSQL結合            | DB制約、行ロック、トランザクション、競合                 | `pnpm test:integration`。STEP 1スキップとReadingRecordのテストあり            |
-| GitHub Actions              | 継続的な品質検証                                         | `main`へのPushとPRで型検査・Lint・フォーマット・単体テストを実行              |
-| Storybook                   | UIの表示と通常・無効・処理中・エラー・空などの状態       | 導入予定                                                                      |
-| React Testing Library       | 利用者の操作とUIの振る舞い                               | 導入予定                                                                      |
-| Playwright                  | 実ブラウザ・サーバー・DBを通る主要E2Eフロー              | 導入予定                                                                      |
-| Preview／Production相当環境 | 実外部サービス、アクセス保護、環境差、ビルド・監視・復旧 | [Issue #20](https://github.com/konyee11/koyori/issues/20)以降で整備・検証予定 |
+| 手段                        | 確認すること                                             | 現状                                                                                     |
+| --------------------------- | -------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
+| TypeScript                  | 型の整合性                                               | `pnpm typecheck`                                                                         |
+| ESLint・Prettier            | コード品質・書式                                         | `pnpm lint`、`pnpm format:check`                                                         |
+| Vitest単体                  | 業務ルール、入力検証、データ変換                         | `pnpm test`                                                                              |
+| 実PostgreSQL結合            | DB制約、行ロック、トランザクション、競合                 | `pnpm test:integration`。STEP 1スキップとReadingRecordのテストあり                       |
+| GitHub Actions              | 継続的な品質検証                                         | `main`へのPushとPRで型検査・Lint・フォーマット・単体・実DB結合テスト・秘密情報検査を実行 |
+| Storybook                   | UIの表示と通常・無効・処理中・エラー・空などの状態       | 導入予定                                                                                 |
+| React Testing Library       | 利用者の操作とUIの振る舞い                               | 導入予定                                                                                 |
+| Playwright                  | 実ブラウザ・サーバー・DBを通る主要E2Eフロー              | 導入予定                                                                                 |
+| Preview／Production相当環境 | 実外部サービス、アクセス保護、環境差、ビルド・監視・復旧 | [Issue #20](https://github.com/konyee11/koyori/issues/20)以降で整備・検証予定            |
 
-実PostgreSQLの結合テスト、E2E、本番ビルドは現行の[CI](../../.github/workflows/ci.yml)に含まれていない。CIの拡張はテスト基盤の導入に合わせて段階的に行う。本番ビルド、隔離されたPostgreSQL 17での結合テスト、秘密情報検査、主要フローのE2Eを追加対象とし、CIの権限は必要最小限にする。
+[CI](../../.github/workflows/ci.yml)の `quality` ジョブは、ロックファイルを固定して依存関係を導入し、既存の品質チェックとPostgreSQL 17の結合テストを実行する。ジョブごとに専用の `koyori_test` を用意し、一時的な接続設定を既存ガードに通したうえで、Drizzleのマイグレーションと結合テストを実行する。本番ビルド・主要E2Eは今後の拡張対象とする。
+
+secret-scan ジョブは、PR・Pushで追加されたコミットのパッチを、マージコミットの差分も含めてGitleaksに渡す。履歴と検査の完了を確認できない場合はジョブを失敗させ、検出内容はログやレポートに残さない。CIの権限は必要最小限とする。
+
+### 依存関係の更新・監査
+
+[Dependabot](../../.github/dependabot.yml)でnpm依存関係とGitHub Actionsのバージョン更新を週次で確認する。現行のpnpm 12が出力する2文書形式のロックファイルでは、バージョン更新は利用できる一方、依存グラフに基づくアラートとセキュリティ更新には制約がある。必要に応じ、ローカルで `pnpm audit` を併用する。[GitHubのpnpm対応範囲](https://docs.github.com/en/code-security/reference/supply-chain-security/supported-ecosystems-and-repositories#pnpm)
 
 ## テスト規約
 

@@ -41,7 +41,7 @@ Next.jsの単一アプリに画面・サーバー処理・機能別のServiceを
 
 ## テスト・品質保証
 
-`main`へのPushとPRで、GitHub Actionsが型検査・Lint・フォーマット・単体テストを実行します。実PostgreSQLの結合テストは専用DBで別途実行します。一般公開は実DB・E2E・本番相当環境などの証拠を確認して判定します。[テスト方針と実行手順](docs/development/testing.md)・[公開品質ゲート](https://github.com/konyee11/koyori/issues/10)
+`main`へのPushとPRで、GitHub Actionsが型検査・Lint・フォーマット・単体テスト、専用PostgreSQL 17での結合テスト、Git履歴の秘密情報検査を実行します。一般公開は実DB・E2E・本番相当環境などの証拠を確認して判定します。[テスト方針と実行手順](docs/development/testing.md)・[公開品質ゲート](https://github.com/konyee11/koyori/issues/10)
 
 ## ローカル開発
 
