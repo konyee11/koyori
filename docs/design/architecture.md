@@ -271,7 +271,7 @@ src/
 
 **実装・検証状況（2026-11-24）**：mainにはBookの3カラム・一意制約・空白拒否CHECK、Better AuthのUser・Account・Session・Verification・RateLimitと追加フィールドの定義、対応するマイグレーションが存在する。Account／SessionのUser参照CASCADEは生成SQLでも確認できる。2026-11-28の照合では、ReadingRecordの基盤も[PR #22](https://github.com/konyee11/koyori/pull/22)でmainに反映済み。推薦元の必須複合FK2本は[Issue #21](https://github.com/konyee11/koyori/issues/21)で追加・検証する。その他の業務テーブルの設計と実装状況はデータベース設計を参照する。実DBへの適用、制約の実動作、全業務フローの安全性は個別に検証する。
 
-ReadingRecordは[Issue #16](https://github.com/konyee11/koyori/issues/16)で実装予定。Letter・ReceivedLetterを参照する2つの必須複合FKは参照先テーブル実装時に追加し、追加・実DB検証までは推薦元に非NULL値を書き込む業務処理を実装・公開しない。確定制約の削除ではない。
+ReadingRecordのDB基盤は[Issue #16](https://github.com/konyee11/koyori/issues/16)の[PR #22](https://github.com/konyee11/koyori/pull/22)で実装済み。Letter・ReceivedLetterを参照する必須複合FK2本は、参照先テーブルの実装後に[Issue #21](https://github.com/konyee11/koyori/issues/21)で追加し、実DBで検証する。両方の追加と実DBでの検証が完了するまで、推薦元に非NULL値を書き込む業務処理を実装・公開しない。確定済みの制約は維持する。
 
 設計判断：[006_プロフィール情報の管理方式](../adr/0006-profile-data.md)。物理構造の正本は[03_データベース設計](database.md)。未決定・未検証の詳細は第14章と各詳細設計書を参照する。
 
