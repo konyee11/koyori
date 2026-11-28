@@ -747,14 +747,14 @@ Content-Type: image/webp
 
 Issue別ブランチ → 実装・ローカル検証 → PR → CI・差分レビュー → Preview確認（導入後） → 原則ユーザーがマージ → 保護されたProductionへ反映する。重要処理のPRではコードに対応する図とテスト結果・未検証事項を記録する。
 
-| 項目             | 方針・現状                                                                                                                                                                  |
-| ---------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| pnpm             | package.jsonのpackageManagerで12.16.1を指定。CIはfrozen-lockfileで依存解決                                                                                                  |
-| Node.js          | READMEは24、CIは26、@types/nodeは26系。ローカル・CI・Vercelの対応ランタイムと依存互換性を確認後、採用版を統一・固定する。具体値・バージョン管理ツールは未決定               |
-| 現行CI           | mainへのpush／PR。pnpm typecheck、lint、format:check、test。checkoutのpersist-credentials: false、contents: readを確認                                                      |
-| 追加検証         | 実DB結合テスト・E2E・本番ビルドは必要な工程で実行し記録する。CIへの組み込み方は実装時に決定                                                                                 |
-| README・環境変数 | 現在は初期構築時の記載が残る。導入状況・起動・DBマイグレーション・テスト手順を更新する。.env.exampleにRESEND_API_KEY／RESEND_FROM_EMAILの変数名が不足。実値を入れず追加する |
-| 共通UI           | Figma／FigJamで設計し、共通UI実装でshadcn/ui・Storybookを導入予定。実装順は[06_実装計画](../roadmap.md)と整合させる                                                         |
+| 項目             | 方針・現状                                                                                                                                                                                                                                                                        |
+| ---------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| pnpm             | [package.json](../../package.json)の `packageManager` を参照。CIは `frozen-lockfile` で依存解決                                                                                                                                                                                   |
+| Node.js          | README・CIは26系。ローカル・CI・Vercelの厳密なバージョン統一は[Issue #23](https://github.com/konyee11/koyori/issues/23)で行う                                                                                                                                                     |
+| 現行CI           | `main` へのPushとPRで型検査・Lint・フォーマット・単体テスト、PostgreSQL 17結合テスト、Gitleaksによる秘密情報検査を実行。checkoutは `persist-credentials: false`、権限は `contents: read`。[CI定義](../../.github/workflows/ci.yml)・[テスト方針](../development/testing.md)を参照 |
+| 追加検証         | E2E・本番ビルドのCI導入は後続工程。変更に必要な実DB・E2E・本番相当の検証は、実施範囲と証拠を記録する                                                                                                                                                                              |
+| README・環境変数 | [README](../../README.md)のローカル開発手順（起動・DBマイグレーション・テスト）は更新済み。`.env.example` への `RESEND_API_KEY`・`RESEND_FROM_EMAIL` の変数名の追加は未対応                                                                                                       |
+| 共通UI           | Figma／FigJamで設計し、共通UI実装でshadcn/ui・Storybookを導入予定。実装順は[06_実装計画](../roadmap.md)と整合させる                                                                                                                                                               |
 
 Node.jsの採用版はこの監査では変更しない。アプリのコード・README・CI設定は実装Issueの対象とし、設計書の更新だけで修正済みと扱わない。
 
@@ -796,7 +796,7 @@ Vercel Git連携を採用し、MVP完成前でもアクセス制限付き検証�
 | 受信・統計   | 補償交換APIのレート制限、停止解除と交換の表示、一覧・直接読者のページング、具体SQL・追加索引・性能                            |
 | 書誌取得     | 並列取得数・リトライ・アプリ側レート制限・HTTP詳細契約                                                                        |
 | 画像         | sharp固定版、上限付きmultipart解析方式、実行環境の互換性                                                                      |
-| 開発基盤     | Node.js採用版・管理方法、CIへの結合／E2E等の組み込み方                                                                        |
+| 開発基盤     | Node.jsの厳密なバージョン統一・管理方法（Issue #23）、E2E・本番ビルドのCIへの組み込み方                                       |
 
 ### 14.2 一般公開前に決定する運用事項
 

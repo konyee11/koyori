@@ -39,7 +39,7 @@ type UnblockUserInput = {
 
 **処理と権限の境界**
 
-1. 第3.6節の順序に従い、**認証 → オンボーディング完了 → 入力検証**を行う。クライアントから`blockerUserId`を受け取らず、セッション本人をブロックした側として確定する。
+1. [第3.6節](01-common-conventions.md#36-複数エラー条件の共通判定順序2026-11-21a案確定)の順序に従い、**認証 → オンボーディング完了 → 入力検証**を行う。クライアントから`blockerUserId`を受け取らず、セッション本人をブロックした側として確定する。
 2. `blockedUserId`は空文字・形式不正を検証する。本人以外の更新主体を指定する入力や任意の状態・日時をそのままDBへ渡さない。**Better AuthのUser.idはTEXT**であり、通知・手紙のUUID入力と混同しない。許容形式・長さの上限は採用済み認証IDの実際の仕様に合わせて実装時に決め、単なる存在有無を入力エラーの理由にしない。
 3. DBトランザクションでセッション本人のUser行を最初にFOR NO KEY UPDATEで取得し、本人の在籍・現行進捗等を再検証する（第16.9節）。その後、`blocker_user_id = session.user.id AND blocked_user_id = blockedUserId`の関係だけを**DELETE**する。相手の在籍確認を解除の必須条件にしない。反対方向の`blockedUser → blockerUser`の行や、他ユーザー同士のBlock関係には触れない。
 4. DELETE件数が**1件なら解除成立**、**0件でも既に解除済みとして成功**。成功時の返却型は第16.4節で確定した`ActionResult<null>`とする。`/settings/blocks`の本人向けブロック一覧をサーバーから再取得し、解除された対象を表示から除く。
@@ -88,13 +88,13 @@ type BlockedUserListItem = {
 
 **取得ルール・責務分担**
 
-- **本人認可**：サーバーはセッション本人を`blocker_user_id`に固定し、その本人が作成したBlockだけを検索する。クライアントから`blockerUserId`を受け取らず、他人が誰をブロックしているか・誰にブロックされているかを返さない。ログイン・オンボーディング完了のゲートは第3.6・11章の規則に従う。
+- **本人認可**：サーバーはセッション本人を`blocker_user_id`に固定し、その本人が作成したBlockだけを検索する。クライアントから`blockerUserId`を受け取らず、他人が誰をブロックしているか・誰にブロックされているかを返さない。ログイン・オンボーディング完了のゲートは[第3.6節](01-common-conventions.md#36-複数エラー条件の共通判定順序2026-11-21a案確定)・[分冊02第11.4節](02-authentication-onboarding.md#114-api認可と画面ゲート)の規則に従う。
 - **結合と公開範囲**：`Block.blocked_user_id = User.id`をサーバーで結合し、`id`・公開用`name`・`imageUrl`だけを選択してDTO化する。Userのメールアドレス、認証情報、非公開項目、ブロック関係の内部列を表示用DTOへ混ぜない。公開プロフィール画像は既存の画像配信方針に従う。
 - **退会とデータ整合性**：Blockの相手ユーザーが退会すれば`ON DELETE CASCADE`でBlock行も削除されるため、**一覧の`user`は`null`にしない**。ユーザーが存在しない孤立行を新しい表示仕様として容認せず、FKとUser結合で整合させる。トランザクションと並行する退会・解除があれば、読み取り時点のDB結果に従い、次回取得で最新状態へ更新する。
 - **順序**：画面設計第9.2節どおり`Block.created_at DESC`で新しい順とする。同一日時の並びが不安定にならないよう`blocked_user_id`を第2キーとして明示的に並べる設計案とする（例：`created_at DESC, blocked_user_id DESC`）。同時刻の順番は業務上の意味を持たず、DBの新しいカラム・インデックス追加は不要。
 - **取得結果**：ブロック対象が0件の場合は**空の一覧**を返し、画面は「ブロックしたユーザーはいません」と表示する。件数上限やページング方式は今回確定しない。MVPの実装時に表示量を測定し、必要に応じて別途決定する。
 - **表示と操作**：React側は返却済みの`user.name`・`user.imageUrl`・`blockedAt`を表示し、各行の解除ボタンで確認ダイアログを開く。`user.id`だけを解除対象IDとしてServer Actionへ渡し、**誰がブロックしたかを指定する値は送らない**。解除成功後は一覧を再取得し、失敗時は画面設計どおりダイアログを保持する。
-- **日付・型の整合**：プロパティは第3.10節の`camelCase`に統一し、`blockedAt`は第3.8節のUTC ISO 8601形式とする。DBの`created_at`や`blocked_user_id`列はそのまま使用し、`user.id`をUUIDと仮定しない。
+- **日付・型の整合**：プロパティは[第3.10節](01-common-conventions.md#310-apiserver-actionsのdtoプロパティ命名規則2026-11-21a案確定)の`camelCase`に統一し、`blockedAt`は[第3.8節](01-common-conventions.md#38-日時タイムスタンプの返却形式2026-11-21a案確定)のUTC ISO 8601形式とする。DBの`created_at`や`blocked_user_id`列はそのまま使用し、`user.id`をUUIDと仮定しない。
 - **外部API・DB追加なし**：このDTOを作るための新規HTTP API、プロフィール問い合わせのN+1、Blockテーブルの追加列は設けない。既存のServer Componentからの読取クエリでまとめて取得する。
 
 **重点テスト（未実施）**：本人がブロックした対象だけを返すこと、相手からの逆方向Blockと他人同士のBlockが漏れないこと、公開用User列だけを返すこと、画像なしの`null`、新しい順と同時刻の安定表示、退会・解除で行が消えること、空一覧、解除後の再取得、無認証・オンボーディング未完了、N+1を起こさないこと。
@@ -103,7 +103,7 @@ type BlockedUserListItem = {
 
 ### 16.4 ブロック登録・解除の成功レスポンス（2026-11-21・A案確定）
 
-**決定**：`blockUserAction`と`unblockUserAction`は、ともにKoyori独自の更新系Server Actionとして**`ActionResult<null>`**を返す（A案）。相手ID・新しいブロック日時を成功レスポンスへ追加するB案は採用しない。共通の判別可能Union型と`data: null`規則は第3.1・3.7節に従う。
+**決定**：`blockUserAction`と`unblockUserAction`は、ともにKoyori独自の更新系Server Actionとして**`ActionResult<null>`**を返す（A案）。相手ID・新しいブロック日時を成功レスポンスへ追加するB案は採用しない。共通の判別可能Union型と`data: null`規則は[第3.1節](01-common-conventions.md#31-更新操作の返却型)・[第3.7節](01-common-conventions.md#37-成功時に返却する更新結果がない操作のdata表現2026-11-21a案確定)に従う。
 
 ```typescript
 type BlockUserResult = ActionResult<null>;
@@ -128,7 +128,7 @@ const successResult = {
 - **画面更新**：登録成功後は他ユーザーのプロフィールにあるブロック状態等を最新データから表示し直し、解除成功後は操作元に応じて`/settings/blocks`の本人向け一覧または他ユーザープロフィールの本人向けBlock状態を再取得する。登録・解除とも**返却値だけで一覧の状態を推測しない**。別タブで変更が起きても最新状態へ追従できるようにする。
 - **失敗画面**：既存の画面設計第9章どおり、実行失敗時は確認ダイアログを保持する。再試行時にDBで確定済みか分からない通信断は成功と断定せず、サーバーの現在のブロック関係を再照会する。登録が先に成立していた場合、後続の重複要求は成功へ変換せず、現在の状態を画面で確認できるようにする。
 - **08A-③ 登録時のUI制御（2026-11-25確定）**：画面設計9.1節に従い、送信中の二重操作を抑止する。Action成功と状態再取得の成否を区別し、成功後の取得失敗で登録失敗と表示しない。現在の本人Block状態が不明なら変更操作を抑止し、取得のみ再試行する。通信結果不明・重複時は現在状態を再取得し、対象在籍・未登録を確認したときだけ明示的な再実行を許可する。登録済みの場合も元Actionの成功を推定せず、重複エラーを成功へ変換しない。自動再送・専用結果照会APIは設けない。認証・認可失効は共通導線を適用する。既存Action結果・ロック・方向別制限は維持する。
-- **エラーコードの詳細化**：不正入力・未認証・オンボーディング未完了には第3章の共通規則を適用。**重複登録は第16.5節で`CONFLICT`、自己ブロックは第16.6節で`VALIDATION_ERROR`、存在しない・退会済み対象は第16.7節で`NOT_FOUND`に確定済み**。
+- **エラーコードの詳細化**：不正入力・未認証・オンボーディング未完了には[分冊01第3章](01-common-conventions.md#3-共通の入出力設計actionresult型apperrorcodeは2026-11-21確定)の共通規則を適用。**重複登録は第16.5節で`CONFLICT`、自己ブロックは第16.6節で`VALIDATION_ERROR`、存在しない・退会済み対象は第16.7節で`NOT_FOUND`に確定済み**。
 - **DB変更なし**：Blockの複合PK、自己ブロックCHECK、両側UserへのCASCADE、既存の配信・感想送信・通知制御はそのまま維持する。`ActionResult<null>`とするためにDBへの追加読取や新規列を設けない。
 
 **重点テスト（未実施）**：正常登録／正常解除／解除0件が`{ success: true, data: null }`となること、重複ブロック登録が成功にならないこと、解除後の再登録では新しい`created_at`が記録されること、逆方向Blockの非変更、未認証・入力不正・障害時の安全なエラー、成功後の一覧・プロフィール再取得、並行操作後の最新状態反映。
@@ -155,7 +155,7 @@ const duplicateBlockResult: BlockUserResult = {
 - **実装方式の候補**：`INSERT ... ON CONFLICT (blocker_user_id, blocked_user_id) DO NOTHING RETURNING ...`等により、競合時に0件を検知して安全な`CONFLICT`へ変換する。採用するSQL／Drizzle記法は実DBで検証する。DBの例外全般を`CONFLICT`とみなさず、FK違反や接続障害・予期しない制約違反を別の状況として扱う。
 - **独立方向の扱い**：A→BのBlockとB→AのBlockは別関係。B→Aが既に存在しても、それだけではA→Bの新規INSERTを重複とはしない。逆方向の存在を表示・エラー文言で公開しない。
 - **画面側**：`CONFLICT`を受け取った場合、画面設計第9.1節の確認ダイアログは失敗として扱い、状態を再取得して「すでにブロックしています」と案内できるようにする。通信断からの再送信で先行要求が成立していた場合にも、重複要求は成功へ読み替えない。既存のブロック状態を再取得して再試行要否を判断する。
-- **優先順位**：未認証・オンボーディング未完了・入力形式不正は第3.6節の共通判定順序に従い、重複の有無を先に返さない。**自己ブロックは第16.6節で`VALIDATION_ERROR`、対象不存在は第16.7節で`NOT_FOUND`に確定済み**。ブロック／解除による相手への通知は作成しない。
+- **優先順位**：未認証・オンボーディング未完了・入力形式不正は[第3.6節](01-common-conventions.md#36-複数エラー条件の共通判定順序2026-11-21a案確定)の共通判定順序に従い、重複の有無を先に返さない。**自己ブロックは第16.6節で`VALIDATION_ERROR`、対象不存在は第16.7節で`NOT_FOUND`に確定済み**。ブロック／解除による相手への通知は作成しない。
 - **既存資料への影響**：`01_要件定義.md`・`03_データベース設計.md`・`04_画面設計.md`の確定仕様と整合し、変更不要。新しいエラーコード、テーブル、カラム、インデックス、HTTP入口の追加はない。
 
 **重点テスト（未実施）**：新規Blockは成功`{success:true,data:null}`、同一方向の重複は`CONFLICT`、同じ相手への並行登録は1成功・1`CONFLICT`、逆方向のBlockとは独立、解除後の再登録は成功して新しい`created_at`が入ること、FK違反やDB障害を一律`CONFLICT`に誤変換しないこと、認証・入力エラー判定順序、逆方向の関係情報を漏らさないこと。
@@ -180,7 +180,7 @@ const selfBlockResult: BlockUserResult = {
 
 **検証とDB整合性**
 
-1. 第3.6節の優先順位に従い、**認証 → オンボーディング完了 → 入力検証**の順で処理する。User IDはBetter Authの`TEXT`であり、UUIDと決めつけない。空文字・許容形式に反する値は一般的な`VALIDATION_ERROR`として拒否する。
+1. [第3.6節](01-common-conventions.md#36-複数エラー条件の共通判定順序2026-11-21a案確定)の優先順位に従い、**認証 → オンボーディング完了 → 入力検証**の順で処理する。User IDはBetter Authの`TEXT`であり、UUIDと決めつけない。空文字・許容形式に反する値は一般的な`VALIDATION_ERROR`として拒否する。
 2. 対象IDの形式が妥当でも`blockedUserId === session.user.id`なら、**DBへINSERTする前に**今回確定した自己ブロック用の`VALIDATION_ERROR`を返す。自分自身であることの判定にクライアント提出の`blockerUserId`を使わず、セッションから本人を特定する。
 3. DB側でも既存の`CHECK (blocker_user_id <> blocked_user_id)`を維持し、将来の別入口・実装不備でも自己ブロックが保存されないようにする。チェック制約違反はログで原因を区別し、一般のDB障害やFK違反を自己ブロックと決めつけない。
 4. **既存の重複登録は第16.5節の`CONFLICT`、存在しない・退会済みの対象ユーザーは第16.7節の`NOT_FOUND`**。形式不正・自己ブロック・重複・相手不在の違いを混同しない。第三者に対して誰が誰をブロックしているかが漏れる文面は返さない。
@@ -208,7 +208,7 @@ const missingBlockTargetResult: BlockUserResult = {
 
 **認可・検証・競合に関する規則**
 
-1. 第3.6節の認証／オンボーディング完了／入力検証を先に行う。Better AuthのUser IDは`TEXT`であり、UUIDであることを必須にしない。**空文字・形式不正は`VALIDATION_ERROR`**（第3章）とする。
+1. [第3.6節](01-common-conventions.md#36-複数エラー条件の共通判定順序2026-11-21a案確定)の認証／オンボーディング完了／入力検証を先に行う。Better AuthのUser IDは`TEXT`であり、UUIDであることを必須にしない。**空文字・形式不正は`VALIDATION_ERROR`**（[分冊01第3章](01-common-conventions.md#3-共通の入出力設計actionresult型apperrorcodeは2026-11-21確定)）とする。
 2. 入力のユーザーIDが**セッション本人と同じなら`VALIDATION_ERROR`**（第16.6節）とする。形式妥当かつ本人以外なら、サーバーで現在のUser行の存在を確認する。**不在／退会済みなら`NOT_FOUND`**、在籍している本人以外なら新規Block登録の判定へ進む。
 3. Blockの新規INSERT後までに対象が退会してUser行が削除される競合があり得る。**User参照のFK制約**を最終防衛線とし、対象が削除済みと確認できるケースを`NOT_FOUND`へ安全に変換する。DB側のFK違反を無条件に`NOT_FOUND`へ変換せず、対象Userの実在や違反原因を確認する。DB接続障害・予期しない制約違反を対象不存在と偽装しない。
 4. **同じBlockの重複は`CONFLICT`**（第16.5節）。**A→BとB→Aの関係は別**であるため、相手からのブロック関係の有無はエラー判定・文言・公開DTOに影響させない。ブロック済み相手についての既存情報も、本人のブロック状態という認可範囲だけで扱う。
@@ -217,15 +217,15 @@ const missingBlockTargetResult: BlockUserResult = {
 
 **ブロック登録の主要エラーの整理（確定）**
 
-| 条件                            | `AppErrorCode`                   | 参照     |
-| ------------------------------- | -------------------------------- | -------- |
-| 未認証                          | `UNAUTHENTICATED`                | 第3.6節  |
-| オンボーディング未完了          | `ONBOARDING_REQUIRED`            | 第3.6節  |
-| 入力IDの形式不正                | `VALIDATION_ERROR`               | 第3章    |
-| 自己ブロック                    | `VALIDATION_ERROR`               | 第16.6節 |
-| 在籍する相手とのBlockが既に存在 | `CONFLICT`                       | 第16.5節 |
-| ユーザー不在・退会済み          | `NOT_FOUND`                      | 本節     |
-| 想定外のDB障害                  | `INTERNAL_ERROR`等の共通安全処理 | 第3章    |
+| 条件                            | `AppErrorCode`                   | 参照                                                                                                 |
+| ------------------------------- | -------------------------------- | ---------------------------------------------------------------------------------------------------- |
+| 未認証                          | `UNAUTHENTICATED`                | [第3.6節](01-common-conventions.md#36-複数エラー条件の共通判定順序2026-11-21a案確定)                 |
+| オンボーディング未完了          | `ONBOARDING_REQUIRED`            | [第3.6節](01-common-conventions.md#36-複数エラー条件の共通判定順序2026-11-21a案確定)                 |
+| 入力IDの形式不正                | `VALIDATION_ERROR`               | [分冊01第3章](01-common-conventions.md#3-共通の入出力設計actionresult型apperrorcodeは2026-11-21確定) |
+| 自己ブロック                    | `VALIDATION_ERROR`               | 第16.6節                                                                                             |
+| 在籍する相手とのBlockが既に存在 | `CONFLICT`                       | 第16.5節                                                                                             |
+| ユーザー不在・退会済み          | `NOT_FOUND`                      | 本節                                                                                                 |
+| 想定外のDB障害                  | `INTERNAL_ERROR`等の共通安全処理 | [分冊01第3章](01-common-conventions.md#3-共通の入出力設計actionresult型apperrorcodeは2026-11-21確定) |
 
 **重点テスト（未実施）**：存在しないID・退会済みIDで同一`NOT_FOUND`、本人IDで`VALIDATION_ERROR`、存在する他人の新規Blockで成功、重複Blockで`CONFLICT`、対象の退会とINSERTの競合、FK違反の安全な分類、DB障害を`NOT_FOUND`と偽らないこと、相手からの逆方向ブロック情報を返さないこと、解除は対象不在でも0件DELETEなら成功となること。
 
@@ -257,11 +257,11 @@ const missingBlockTargetResult: BlockUserResult = {
 
 **現行ロック順序との整合確認**
 
-- **受信の既存確定事項**：`startDeliveryBatchAction`等は**受信者User行を最初に`FOR UPDATE`でロック**し、必要に応じて候補Letterを`FOR SHARE`で保護する（本書第8.3・8.5・8.6節、[03_データベース設計](../database.md)）。
-- **感想送信の既存確定事項**：`sendFeedbackAction`は**ReadingRecord→Letter**の順に行ロックを取得する（本書第4.6節、[03_データベース設計](../database.md)）。
+- **受信の既存確定事項**：`startDeliveryBatchAction`等は**受信者User行を最初に`FOR UPDATE`でロック**し、必要に応じて候補Letterを`FOR SHARE`で保護する（分冊05の[第8.3節](05-receiving-delivery.md#83-startdeliverybatchaction新しい受信組)・[第8.5節](05-receiving-delivery.md#85-selectreceivedletteraction選択と任意読了登録)・[第8.6節](05-receiving-delivery.md#86-replacereceivedletteraction削除管理者停止の補償交換)、[03_データベース設計](../database.md)）。
+- **感想送信の既存確定事項**：`sendFeedbackAction`は**ReadingRecord→Letter**の順に行ロックを取得する（[分冊06第4.6節](06-feedback-notifications.md#46-感想送信sendfeedbackaction)、[03_データベース設計](../database.md)）。
 - **設計上の注意**：ブロック変更側だけに新たなUserロックを追加しても、ほかの処理が同期規則へ参加しなければ競合は解決しない。また、**存在しないBlock行を`SELECT ... FOR UPDATE`しても「ブロックがない状態」への同時INSERTを保護できない**。未登録の関係でも利用できる共通の同期点を必要とする。
 - **第16.9節でA案確定**：共通の同期点はUser行の`FOR NO KEY UPDATE`。登録・解除はブロック者User、配信は受信者User、感想は送受信者User（ID昇順）を先に確保する。感想の`ReadingRecord → Letter`はUser行の後の相対順で維持する。
-- **文書反映**：受信の「受信者User最初の`FOR UPDATE`」は維持し、感想の順を**User（ID昇順）→ReadingRecord→Letter**、通常読了は**本人User→ReadingRecord**へ拡張。本書第4・8・9・16章と[03_データベース設計](../database.md)へ同時反映し、業務・画面仕様は変更しない。
+- **文書反映**：受信の「受信者User最初の`FOR UPDATE`」は維持し、感想の順を**User（ID昇順）→ReadingRecord→Letter**、通常読了は**本人User→ReadingRecord**へ拡張。[分冊06第4.6節](06-feedback-notifications.md#46-感想送信sendfeedbackaction)、[分冊05第8章](05-receiving-delivery.md#8-受信機能api詳細設計2026-11-24精査)、[分冊03第9.4節](03-books-reading-records.md#94-通常の読了登録finishreadingrecordaction)、本分冊第16章と[03_データベース設計](../database.md)へ同時反映し、業務・画面仕様は変更しない。
 
 **トランザクションの原則**
 
@@ -313,7 +313,7 @@ SELECT id FROM "user" WHERE id = $1 FOR NO KEY UPDATE;
 #### 16.9.2 変更範囲と実DB検証
 
 - **維持**：受信者Userを最初に`FOR UPDATE`する既存規則、候補Letter`FOR SHARE`、受信・選択・交換／感想・通知のトランザクション単位、Blockの複合PK・FK・CHECK。要件定義・画面設計・DBスキーマは変更しない。
-- **追加**：感想送信の全体順序を**User（送受信者ID昇順）→ReadingRecord→Letter**に拡張。通常読了の通知処理も**本人User→ReadingRecord**へ変更。本書第4・8・9章と[03_データベース設計](../database.md)の記述へ反映する。
+- **追加**：感想送信の全体順序を**User（送受信者ID昇順）→ReadingRecord→Letter**に拡張。通常読了の通知処理も**本人User→ReadingRecord**へ変更。[分冊06第4.6節](06-feedback-notifications.md#46-感想送信sendfeedbackaction)、[分冊05第8章](05-receiving-delivery.md#8-受信機能api詳細設計2026-11-24精査)、[分冊03第9.4節](03-books-reading-records.md#94-通常の読了登録finishreadingrecordaction)と[03_データベース設計](../database.md)の記述へ反映する。
 - **必須試験（未実施）**：逆方向Block同時INSERT、ブロック登録／解除と初回配信・補償交換、感想送信の先勝ち・後勝ち、通知抑止、User退会・Letter削除・ReadingRecord更新とのロック循環、FKの`FOR KEY SHARE`との競合、PostgreSQL`READ COMMITTED`で待機後の別SQLによる再確認、タイムアウト・ロールバック・限定的再試行、ロック保持時間と応答性能。**デッドロックが絶対起きないとは断定しない**。
 
 **第16.10節でA案確定**：受信中、候補作者Userへの**明示的な追加排他ロックは取得しない**。受信者Userロックと候補Letterの`FOR SHARE`、確定直前のBlock・Letter再検証を採用する。第16.11節でブロックAPIの主要契約と実DB検証事項をまとめる。
@@ -329,7 +329,7 @@ SELECT id FROM "user" WHERE id = $1 FOR NO KEY UPDATE;
 - **作者の退会と手紙削除**：作者Userの退会、手紙の匿名化・削除、管理者停止が並行している場合は、**Letter行ロック・UserとのFK、退会／削除の既存トランザクション処理**との整合性を確認する。作者に明示的な排他Userロックを足さないことは「作者の退会との競合を検証しなくてよい」という意味ではない。実DBで、作者を参照できない／削除済みの候補を新規確定しないことを必ずテストする。
 - **暗黙のロックとの違い**：FK確認等によりPostgreSQLが作者Userへ内部的な共有ロックを取得する可能性はある。本決定で除外するのは**アプリケーション側から追加する排他User行ロック**であり、DB制約に必要な内部ロックの無効化ではない。
 - **取得順序の維持**：受信者Userを最初に`FOR UPDATE`する既存仕様と、複数UserをID昇順で取得する第16.9節の共通規約を矛盾させないため、候補作者Userを後から追加で排他ロックしない。受信者と作者のID順を問わず既存手順が成立する。
-- **データ保持**：既に成立した`ReceivedLetter`は、後からブロック・手紙削除・配信停止・作者退会が行われても、既存の履歴保持／無効表示／補償交換の規則で扱う。受信者本人の退会では本人の配信履歴を削除する（第17.17節）。過去の配信を取り消す新仕様や、解除時の自動補充を導入しない。
+- **データ保持**：既に成立した`ReceivedLetter`は、後からブロック・手紙削除・配信停止・作者退会が行われても、既存の履歴保持／無効表示／補償交換の規則で扱う。受信者本人の退会では本人の配信履歴を削除する（[分冊09第17.17節](09-account-deletion.md#1717-退会方式の再比較最終採用better-auth再認証db中心の一括削除2026-11-21c案確定)）。過去の配信を取り消す新仕様や、解除時の自動補充を導入しない。
 
 **対象操作**
 
@@ -340,7 +340,7 @@ SELECT id FROM "user" WHERE id = $1 FOR NO KEY UPDATE;
 
 **実DBテスト（未実施）**：作者Userの退会と受信配信の同時実行、作者のLetter削除／管理者停止との競合、Block登録・解除の先行／後行コミット、候補抽出後〜配信INSERT前の作者退会、候補0件になった場合に履歴を誤作成しないこと、同時配信で重複しないこと、FK由来の暗黙ロックとLetter`FOR SHARE`のデッドロック、ロック待ち時間、全体ロールバックと再試行。**設計だけでは退会処理を含めたデッドロック不在を保証しない**。
 
-**変更対象**：本書第8.3節・第16章と[03_データベース設計](../database.md)のBlock／受信同期方針。**要件定義書・画面設計書・テーブル定義の変更は不要**。
+**変更対象**：[分冊05第8.3節](05-receiving-delivery.md#83-startdeliverybatchaction新しい受信組)・本分冊第16章と[03_データベース設計](../database.md)のBlock／受信同期方針。**要件定義書・画面設計書・テーブル定義の変更は不要**。
 
 ### 16.11 ブロックAPIのMVP主要契約・実装への引き継ぎ（2026-11-21）
 
