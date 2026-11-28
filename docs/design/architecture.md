@@ -751,14 +751,14 @@ Issue別ブランチ → 実装・ローカル検証 → PR → CI・差分レ�
 
 | 項目             | 方針・現状                                                                                                                                                                                                                                                                        |
 | ---------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| pnpm             | [package.json](../../package.json)の `packageManager` を参照。CIは `frozen-lockfile` で依存解決                                                                                                                                                                                   |
-| Node.js          | README・CIは26系。ローカル・CI・Vercelの厳密なバージョン統一は[Issue #23](https://github.com/konyee11/koyori/issues/23)で行う                                                                                                                                                     |
+| pnpm             | ローカルのmiseとCIのpnpm/action-setupは[package.json](../../package.json)の `packageManager` を参照。CIは `frozen-lockfile` で依存解決                                                                                                                                            |
+| Node.js          | ローカルとCIは[mise.toml](../../mise.toml)の26.13.1を参照。Vercelの指定と実環境確認は[Issue #20](https://github.com/konyee11/koyori/issues/20)で扱う                                                                                                                              |
 | 現行CI           | `main` へのPushとPRで型検査・Lint・フォーマット・単体テスト、PostgreSQL 17結合テスト、Gitleaksによる秘密情報検査を実行。checkoutは `persist-credentials: false`、権限は `contents: read`。[CI定義](../../.github/workflows/ci.yml)・[テスト方針](../development/testing.md)を参照 |
 | 追加検証         | E2E・本番ビルドのCI導入は後続工程。変更に必要な実DB・E2E・本番相当の検証は、実施範囲と証拠を記録する                                                                                                                                                                              |
-| README・環境変数 | [README](../../README.md)のローカル開発手順（起動・DBマイグレーション・テスト）は更新済み。`.env.example` への `RESEND_API_KEY`・`RESEND_FROM_EMAIL` の変数名の追加は未対応                                                                                                       |
+| README・環境変数 | [README](../../README.md)にmise・WebStormの設定とローカル開発手順を記載。`.env.example` にResend用の空の設定例を用意                                                                                                                                                              |
 | 共通UI           | Figma／FigJamで設計し、共通UI実装でshadcn/ui・Storybookを導入予定。実装順は[06_実装計画](../roadmap.md)と整合させる                                                                                                                                                               |
 
-Node.jsの採用版はこの監査では変更しない。アプリのコード・README・CI設定は実装Issueの対象とし、設計書の更新だけで修正済みと扱わない。
+CIでは依存インストール前にNode.jsとpnpmの実行バージョンをログ出力する。CI上の確認結果は対象コミットの実行ログで確認する。
 
 ### 13.2 環境分離・早期デプロイ
 
@@ -798,7 +798,7 @@ Vercel Git連携を採用し、MVP完成前でもアクセス制限付き検証�
 | 受信・統計   | 補償交換APIのレート制限、停止解除と交換の表示、一覧・直接読者のページング、具体SQL・追加索引・性能                            |
 | 書誌取得     | 並列取得数・リトライ・アプリ側レート制限・HTTP詳細契約                                                                        |
 | 画像         | sharp固定版、上限付きmultipart解析方式、実行環境の互換性                                                                      |
-| 開発基盤     | Node.jsの厳密なバージョン統一・管理方法（Issue #23）、E2E・本番ビルドのCIへの組み込み方                                       |
+| 開発基盤     | Vercelのランタイム指定と実環境確認（Issue #20）、E2E・本番ビルドのCIへの組み込み方                                            |
 
 ### 14.2 一般公開前に決定する運用事項
 

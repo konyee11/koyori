@@ -47,8 +47,7 @@ Next.jsの単一アプリに画面・サーバー処理・機能別のServiceを
 
 ### 前提環境
 
-- Node.js 26系を使用するCIに合わせてローカルも26系を用意します。`package.json`にはNode.jsのバージョン指定がなく、厳密な統一は[Issue #23](https://github.com/konyee11/koyori/issues/23)で行います。
-- pnpm 12.16.1（`package.json`の`packageManager`に記載）。
+- [mise](https://mise.jdx.dev/installing-mise.html)。Node.jsは[mise.toml](mise.toml)で26.13.1、pnpmは[package.json](package.json)の `packageManager` で12.16.1に固定します。miseとCIが同じ指定元を参照します。
 - DockerとDocker Compose（ローカルPostgreSQL用）。
 
 ### セットアップ
@@ -58,13 +57,20 @@ Next.jsの単一アプリに画面・サーバー処理・機能別のServiceを
 ```bash
 git clone https://github.com/konyee11/koyori.git
 cd koyori
-pnpm install --frozen-lockfile
+mise trust
+mise install
+mise ls --current
+mise exec -- node --version
+mise exec -- pnpm --version
+mise exec -- pnpm install --frozen-lockfile
 cp .env.example .env.local
 ```
 
+`mise ls --current`で、Node.jsの指定元が`mise.toml`、pnpmの指定元が`package.json`であることを確認します。pnpmの読み取りはリポジトリのmise設定で有効にしています。以降のコマンドは[miseを有効にしたシェル](https://mise.jdx.dev/shell-setup.html)で実行します。シェル設定を使わない場合は、各`pnpm`コマンドの前に`mise exec --`を付けます。
+
 `.env.local`にローカルDB用の`POSTGRES_PASSWORD`を設定し、同じパスワードを`DATABASE_URL`に指定します。接続先の形式は`postgresql://koyori:YOUR_LOCAL_PASSWORD@127.0.0.1:5432/koyori`です。URLの予約文字をパスワードに使う場合は接続URL内でパーセントエンコードします。
 
-`BETTER_AUTH_SECRET`には`openssl rand -hex 32`などで生成した値を設定します。メール送信を使う場合は`RESEND_API_KEY`・`RESEND_FROM_EMAIL`を追記し、Google Booksと実通信する場合は`GOOGLE_BOOKS_API_KEY`を設定します。開発用の値を使い、秘密情報はGitに含めないでください。
+`BETTER_AUTH_SECRET`には`openssl rand -hex 32`などで生成した値を設定します。メール送信を使う場合は`RESEND_API_KEY`・`RESEND_FROM_EMAIL`に開発用の値を設定し、Google Booksと実通信する場合は`GOOGLE_BOOKS_API_KEY`を設定します。開発用の値を使い、秘密情報はGitに含めないでください。
 
 ```bash
 docker compose --env-file .env.local up -d db
@@ -78,6 +84,12 @@ pnpm dev
 ```
 
 ブラウザで[ローカル開発サーバー](http://localhost:3000)を開きます。変更後は`pnpm typecheck`、`pnpm lint`、`pnpm format:check`、`pnpm test`で確認できます。
+
+### WebStormでのランタイム設定
+
+1. リポジトリルートのターミナルで`mise which node`と`mise which pnpm`を実行し、実行ファイルのパスを確認します。
+2. **Settings → Languages & Frameworks → JavaScript Runtime**で、プロジェクトのNode.jsランタイムに`mise which node`の出力を指定します。Package managerには**pnpm**を選び、実行ファイルに`mise which pnpm`の出力を指定します。
+3. npmの実行構成では、ランタイムとパッケージマネージャーにプロジェクト設定を使います。`dev`を実行し、ローカル開発サーバーが起動することを確認します。固定版の更新後は、同じコマンドでパスを確認し直します。
 
 ## 設計・開発資料
 
