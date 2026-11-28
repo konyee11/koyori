@@ -17,13 +17,13 @@
 
 ### 12.2 エントリポイントと責務（命名案）
 
-| 名前                           | 方法                           | 入力                                   | 役割                                                               |
-| ------------------------------ | ------------------------------ | -------------------------------------- | ------------------------------------------------------------------ |
-| `getLetterCreationEligibility` | Server Componentから呼ぶクエリ | `readingRecordId: string`              | 本人の読了記録、同一書籍の既存手紙、当日の公開可能数を表示用に確認 |
-| `publishLetterAction`          | Server Action                  | `readingRecordId`、`addressee`、`body` | 公開時の入力・業務検証とLetter初回INSERT                           |
-| `getSentLetters`               | サーバー側クエリ               | ページ位置（具体方式未確定）           | 本人の未削除の手紙・基本統計を取得                                 |
-| `getSentLetterDetail`          | サーバー側クエリ               | `letterId: string`                     | 本人の手紙・6指標・直接の読者一覧を取得                            |
-| `deleteLetterAction`           | Server Action                  | `letterId: string`                     | 本人の公開済みLetterを匿名化・論理削除                             |
+| 名前                           | 方法                           | 入力                                   | 役割                                                                                                                                                                                               |
+| ------------------------------ | ------------------------------ | -------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `getLetterCreationEligibility` | Server Componentから呼ぶクエリ | `readingRecordId: string`              | 本人の読了記録、同一書籍の既存手紙、当日の公開可能数を表示用に確認                                                                                                                                 |
+| `publishLetterAction`          | Server Action                  | `readingRecordId`、`addressee`、`body` | 公開時の入力・業務検証とLetter初回INSERT                                                                                                                                                           |
+| `getSentLetters`               | サーバー側クエリ               | ページ位置（具体方式未確定）           | 本人の未削除の手紙・基本統計を取得                                                                                                                                                                 |
+| `getSentLetterDetail`          | サーバー側クエリ               | `letterId: string`                     | 本人の手紙・6指標・直接読者プレビュー最大6人を取得。詳細一覧はダイアログを開いた時点で別取得（初回・追加とも最大10人、[第12.6節](#126-送った手紙の一覧詳細)・[第13.6節](#136-直接の読者一覧)参照） |
+| `deleteLetterAction`           | Server Action                  | `letterId: string`                     | 本人の公開済みLetterを匿名化・論理削除                                                                                                                                                             |
 
 - いずれもセッション本人をサーバー側で特定し、オンボーディング完了・本人所有を確認する。`authorUserId`、`parentLetterId`、`generation`、公開日時・JST日付・公開残数をクライアントから信用しない。
 - **更新の入口はServer Actions、画面の初期表示はサーバー側クエリ**。業務ルールはLetter Service、DB制約とロックはDrizzle/PostgreSQLで担う。
@@ -384,4 +384,4 @@ WHERE parent_letter_id = $1::uuid;
 - 既存図解は[01_要件定義](../../requirements.md)第9・12章、[03_データベース設計](../database.md)第5・9・11・12章、[04_画面設計](../ui.md)第4〜5章を参照。新たな重複図解は作らない。関連ADR：[008_排他制御と冪等性の実現方式](../../adr/0008-locking-and-idempotency.md)、[009_手紙削除後の推薦連鎖の維持方式](../../adr/0009-recommendation-chain-after-letter-deletion.md)、[012_手紙・感想のブラウザ内入力退避方式](../../adr/0012-browser-input-recovery.md)、[013_非公開情報の存在秘匿方式](../../adr/0013-concealing-private-resource-existence.md)、[015_名刺の表示順と欠番管理方式](../../adr/0015-profile-book-order-and-gaps.md)。
 - **精査記録**：公開・退会／読書記録削除のロック順序の確認事項、匿名化、本人限定統計、入力退避、共通エラー契約、BR-46／47と現行実装の境界を整理。業務仕様・採用方式・コードは変更なし。実DBテストは再実行していない。
 
-> **2026-11-25仕様更新**：受信は「読んでみる」「また今度」の2択。後者の確認時に任意読了登録（初期OFF）、既読再抽選は廃止、補償交換は維持。旧図は改訂対象。本文を正本とする。
+> **2026-11-25仕様更新**：受信は「読んでみる」「また今度」の2択。後者の確認時に任意読了登録（初期OFF）、既読再抽選は廃止、補償交換は維持。本文を正本とする。

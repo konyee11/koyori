@@ -61,13 +61,13 @@
 
 以下は設計方針の変更ではなく、アプリのmainブランチを確認した時点の状況。具体的な依存バージョンは[package.json](https://github.com/konyee11/koyori/blob/cfb116f12b18f1c1ed04b3510ef5e25fff7bd73e/package.json)・[pnpm-lock.yaml](https://github.com/konyee11/koyori/blob/cfb116f12b18f1c1ed04b3510ef5e25fff7bd73e/pnpm-lock.yaml)を正本とする。
 
-| 区分             | 確認結果                                                                                                                                                                 |
-| ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| 基盤・依存導入   | Next.js 16.4.6、React 19.3.0、TypeScript、Tailwind CSS 4.3.3、pnpm 12.16.1、ESLint、Prettier、Zod、Vitest                                                                |
-| DB・認証         | `pg`、Drizzle ORM/Kit、Better Auth・Drizzle Adapter固定版、Resendの依存と関連コードが存在。Docker ComposeはPostgreSQL 17                                                 |
-| 書誌連携         | Google Booksの検索・詳細取得Serviceが存在（Issue #14完了）。HTTP入口・検索画面・読了登録とは区別                                                                         |
-| CI               | 型検査・lint・format:check・単体テストを実行するワークフローが存在。実DB結合テストは別コマンド                                                                           |
-| 導入予定・未確認 | shadcn/ui、Storybook、React Testing Library、Playwright、sharp、R2連携、Sentryの導入はmainの構成で確認できない。Vercel・Neon・独自ドメインの実環境稼働はこの監査で未確認 |
+| 区分             | 確認結果                                                                                                                                                                                                                                                                    |
+| ---------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 基盤・依存導入   | Next.js 16.4.6、React 19.3.0、TypeScript、Tailwind CSS 4.3.3、pnpm 12.16.1、ESLint、Prettier、Zod、Vitest                                                                                                                                                                   |
+| DB・認証         | `pg`、Drizzle ORM/Kit、Better Auth・Drizzle Adapter固定版、Resendの依存と関連コードが存在。Docker ComposeはPostgreSQL 17                                                                                                                                                    |
+| 書誌連携         | Google Booksの検索・詳細取得Serviceが存在（Issue #14完了）。HTTP入口・検索画面・読了登録とは区別                                                                                                                                                                            |
+| CI               | 2026-11-24時点では型検査・Lint・フォーマット・単体テストをCIで実行し、実DB結合テストは別コマンドで実行していた。その後、[PR #31](https://github.com/konyee11/koyori/pull/31)でPostgreSQL 17結合テストとGitleaksによる秘密情報検査をCIへ追加した。現行構成は第13.1節を参照。 |
+| 導入予定・未確認 | shadcn/ui、Storybook、React Testing Library、Playwright、sharp、R2連携、Sentryの導入はmainの構成で確認できない。Vercel・Neon・独自ドメインの実環境稼働はこの監査で未確認                                                                                                    |
 
 **確認事項**：READMEはNode.js 24を前提とする一方、CIはNode.js 26を指定している。採用ランタイム・互換性・ローカル実環境を確認して統一する。ここではどちらかを無断で確定しない。READMEの導入済み／予定の記載も現状と差があるため、後続の開発基盤・運用監査で同期する。
 
@@ -728,12 +728,12 @@ Content-Type: image/webp
 
 ### 12.3 現行テスト基盤と証拠（2026-11-24）
 
-| 項目           | 現状                                                                                                                                                                                                                                                                        |
-| -------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 単体テスト     | pnpm test。vitest.config.mtsはsrc/**/*.test.tsを対象。書誌・入力検証・スキップActionなど                                                                                                                                                                                    |
-| 実DB結合テスト | pnpm test:integration。vitest.integration.config.mtsはローカルkoyoriの接続設定からkoyori_testへ切り替え、対象DBを限定。STEP 1スキップServiceの6件成功報告は[PR #12](https://github.com/konyee11/koyori/pull/12)・[PR #13](https://github.com/konyee11/koyori/pull/13)に記録 |
-| CI             | 型検査・lint・format:check・単体テスト。[PR #15](https://github.com/konyee11/koyori/pull/15)にrun #14成功の確認記録。実DB結合テスト・E2E・本番ビルドは現在のCIステップに含まれない                                                                                          |
-| 未導入／未検証 | RTL、Playwright、Storybook、未実装機能の結合／E2E、外部連携・本番相当環境                                                                                                                                                                                                   |
+| 項目           | 現状                                                                                                                                                                                                                                                                                                                      |
+| -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 単体テスト     | pnpm test。vitest.config.mtsはsrc/**/*.test.tsを対象。書誌・入力検証・スキップActionなど                                                                                                                                                                                                                                  |
+| 実DB結合テスト | pnpm test:integration。vitest.integration.config.mtsはローカルkoyoriの接続設定からkoyori_testへ切り替え、対象DBを限定。STEP 1スキップServiceの6件成功報告は[PR #12](https://github.com/konyee11/koyori/pull/12)・[PR #13](https://github.com/konyee11/koyori/pull/13)に記録                                               |
+| CI             | 2026-11-24時点では型検査・Lint・フォーマット・単体テストをCIで実行。[PR #15](https://github.com/konyee11/koyori/pull/15)にrun #14成功の確認記録がある。その後、[PR #31](https://github.com/konyee11/koyori/pull/31)でPostgreSQL 17結合テストとGitleaksによる秘密情報検査を追加。E2E・本番ビルドのCI導入は後続工程とする。 |
+| 未導入／未検証 | RTL、Playwright、Storybook、未実装機能の結合／E2E、外部連携・本番相当環境                                                                                                                                                                                                                                                 |
 
 個別PRの成功報告・CI記録はその時点の対象範囲に限る。この監査ではテストを再実行していない。受け入れ条件を確認した環境・日付・結果・証拠をIssue／PRに残す。一般公開判定は第13.4節に従う。
 
@@ -747,14 +747,14 @@ Content-Type: image/webp
 
 Issue別ブランチ → 実装・ローカル検証 → PR → CI・差分レビュー → Preview確認（導入後） → 原則ユーザーがマージ → 保護されたProductionへ反映する。重要処理のPRではコードに対応する図とテスト結果・未検証事項を記録する。
 
-| 項目             | 方針・現状                                                                                                                                                                  |
-| ---------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| pnpm             | package.jsonのpackageManagerで12.16.1を指定。CIはfrozen-lockfileで依存解決                                                                                                  |
-| Node.js          | READMEは24、CIは26、@types/nodeは26系。ローカル・CI・Vercelの対応ランタイムと依存互換性を確認後、採用版を統一・固定する。具体値・バージョン管理ツールは未決定               |
-| 現行CI           | mainへのpush／PR。pnpm typecheck、lint、format:check、test。checkoutのpersist-credentials: false、contents: readを確認                                                      |
-| 追加検証         | 実DB結合テスト・E2E・本番ビルドは必要な工程で実行し記録する。CIへの組み込み方は実装時に決定                                                                                 |
-| README・環境変数 | 現在は初期構築時の記載が残る。導入状況・起動・DBマイグレーション・テスト手順を更新する。.env.exampleにRESEND_API_KEY／RESEND_FROM_EMAILの変数名が不足。実値を入れず追加する |
-| 共通UI           | Figma／FigJamで設計し、共通UI実装でshadcn/ui・Storybookを導入予定。実装順は[06_実装計画](../roadmap.md)と整合させる                                                         |
+| 項目             | 方針・現状                                                                                                                                                                                                                                                                        |
+| ---------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| pnpm             | [package.json](../../package.json)の `packageManager` を参照。CIは `frozen-lockfile` で依存解決                                                                                                                                                                                   |
+| Node.js          | README・CIは26系。ローカル・CI・Vercelの厳密なバージョン統一は[Issue #23](https://github.com/konyee11/koyori/issues/23)で行う                                                                                                                                                     |
+| 現行CI           | `main` へのPushとPRで型検査・Lint・フォーマット・単体テスト、PostgreSQL 17結合テスト、Gitleaksによる秘密情報検査を実行。checkoutは `persist-credentials: false`、権限は `contents: read`。[CI定義](../../.github/workflows/ci.yml)・[テスト方針](../development/testing.md)を参照 |
+| 追加検証         | E2E・本番ビルドのCI導入は後続工程。変更に必要な実DB・E2E・本番相当の検証は、実施範囲と証拠を記録する                                                                                                                                                                              |
+| README・環境変数 | [README](../../README.md)のローカル開発手順（起動・DBマイグレーション・テスト）は更新済み。`.env.example` への `RESEND_API_KEY`・`RESEND_FROM_EMAIL` の変数名の追加は未対応                                                                                                       |
+| 共通UI           | Figma／FigJamで設計し、共通UI実装でshadcn/ui・Storybookを導入予定。実装順は[06_実装計画](../roadmap.md)と整合させる                                                                                                                                                               |
 
 Node.jsの採用版はこの監査では変更しない。アプリのコード・README・CI設定は実装Issueの対象とし、設計書の更新だけで修正済みと扱わない。
 
@@ -796,7 +796,7 @@ Vercel Git連携を採用し、MVP完成前でもアクセス制限付き検証�
 | 受信・統計   | 補償交換APIのレート制限、停止解除と交換の表示、一覧・直接読者のページング、具体SQL・追加索引・性能                            |
 | 書誌取得     | 並列取得数・リトライ・アプリ側レート制限・HTTP詳細契約                                                                        |
 | 画像         | sharp固定版、上限付きmultipart解析方式、実行環境の互換性                                                                      |
-| 開発基盤     | Node.js採用版・管理方法、CIへの結合／E2E等の組み込み方                                                                        |
+| 開発基盤     | Node.jsの厳密なバージョン統一・管理方法（Issue #23）、E2E・本番ビルドのCIへの組み込み方                                       |
 
 ### 14.2 一般公開前に決定する運用事項
 
