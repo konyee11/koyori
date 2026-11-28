@@ -49,6 +49,8 @@ Better Auth 1.7.26とDrizzle Adapter 1.7.26を完全固定する。メール送�
 
 記録時点のアプリのpackage.jsonには両パッケージの固定版が存在する。これは全認証フローの実DB・本番検証を保証しない。
 
+**バージョン更新（[Issue #38](https://github.com/konyee11/koyori/issues/38)）**：Better AuthとDrizzle Adapterをともに1.7.28へ更新し、完全固定を継続する。認証方式・設定と退会C案の判断は維持する。 [Better Auth 1.7.28リリース](https://github.com/better-auth/better-auth/releases/tag/v1.7.28)
+
 ## 7. 根拠資料
 
 - **基本設計（記録時点の版）**（移行対象外の旧版）：第2章・認証画面とパスワード再設定・退会方式
