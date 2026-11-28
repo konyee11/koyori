@@ -1,86 +1,89 @@
 # Koyori（紙縒り）
 
-**本と人を、言葉で結ぶ。**
+**あなたの一冊が、誰かの次の一冊に。**
 
-Koyoriは、読了した本を手紙で推薦し、新しい読者との出会いを生み出すWebアプリケーションです。
+Koyoriは、手紙を通じて新しい本と出会う読書サービスです。読み終えた本を手紙で推薦し、受け取った人は読了後に送り主へ感想を届けたり、次の読者に推薦の手紙を書いたりできます。Webアプリを設計・実装・検証し、安全に公開することを目指す個人開発プロジェクトです。
 
-手紙を受け取った人は、本を読み終えた後に感想を届けたり、次の読者へ新たな推薦の手紙を書いたりできます。
+## MVPの主要機能
 
-手紙を通じて読書体験が連鎖していくことを目指しています。
+- 書籍を検索して読書を記録し、読了した本を手紙で推薦する。
+- ランダムに届く手紙をきっかけに本と出会い、読了後に推薦を次の読者へつなぐ。
+- 送り主に非公開の感想を届ける。通知・プロフィール・ブロック・退会など、利用と交流を支える機能も含む。
 
 ## 開発状況
 
-開発中（MVP制作段階）
+MVPを開発中です。認証（登録・メール認証・ログイン・ログアウト・パスワード再設定）、オンボーディングのSTEP 1スキップと進捗ゲート、Google Booksの書籍検索・詳細取得Service、Book／ReadingRecordのDB基盤を実装済みです。
 
-現在はNext.jsの初期構築が完了した段階です。
+STEP 1スキップとReadingRecordの制約には実PostgreSQLでの検証記録があります。書籍Serviceの単体テストは通信をモックしています。[PR #12](https://github.com/konyee11/koyori/pull/12)・[PR #22](https://github.com/konyee11/koyori/pull/22)・[PR #15](https://github.com/konyee11/koyori/pull/15)
+
+書籍検索のHTTP入口・画面、読書記録の登録フロー、手紙の推薦・受信、感想などは今後実装します。推薦元付きReadingRecordに必要な複合外部キー2本は[Issue #21](https://github.com/konyee11/koyori/issues/21)で追加し、実DBで検証します。主要フローのE2Eと本番相当環境の検証、一般公開判定も今後の工程です。[実装計画](docs/roadmap.md)
 
 ## 技術スタック
 
-### 導入済み
+| 領域               | 導入済み                                                                                              | 導入予定                                     |
+| ------------------ | ----------------------------------------------------------------------------------------------------- | -------------------------------------------- |
+| Web・UI            | Next.js 16（App Router）、React 19、TypeScript、Tailwind CSS 4                                        | shadcn/ui、Motion                            |
+| DB・認証・外部連携 | PostgreSQL 17（ローカル）、Drizzle ORM／Kit、pg、Better Auth、Zod、Google Books API、Resend連携コード | Cloudflare R2／CDN、sharp                    |
+| 開発・品質         | pnpm、ESLint、Prettier、Vitest、GitHub Actions                                                        | Storybook、React Testing Library、Playwright |
+| 配備・監視         | Docker Compose（ローカルDB）                                                                          | Vercel、Neon、Sentry                         |
 
-- Next.js（App Router）
-- React
-- TypeScript
-- Tailwind CSS
-- pnpm
-- ESLint
+## システム構成
 
-### 導入予定
+Next.jsの単一アプリに画面・サーバー処理・機能別のServiceを配置するモジュラーモノリスです。サーバーはDrizzleとpgでPostgreSQLへ接続し、Better Authをアプリ内で動かします。下図は配備先や画像処理など、今後導入する構成を含む設計図です。[基本設計](docs/design/architecture.md)
 
-- shadcn/ui
-- PostgreSQL / Drizzle ORM
-- Better Auth
-- Zod
-- Resend
-- Cloudflare R2
-- Vitest / React Testing Library / Playwright
-- GitHub Actions
-- Vercel / Neon
+![Koyoriのシステム構成（導入予定のサービスを含む）](docs/assets/02-01-system-architecture.svg)
+
+## 技術的な工夫
+
+- Google Booksから受け取った値をZodで検証し、検索結果・書籍詳細をアプリ内で扱う型に変換します。書誌項目の欠損や上流のエラーも単体テストで扱います。
+- STEP 1スキップは、サーバー側でセッションを確認し、トランザクション内でユーザー行をロックして進捗を更新します。別コネクションによるロック待機を実PostgreSQLで検証します。
+- ReadingRecordは一意制約・外部キー・CHECK制約を設け、ユーザー内での記録の重複や状態と読了日時の不整合をDBで防ぎます。
+
+## テスト・品質保証
+
+`main`へのPushとPRで、GitHub Actionsが型検査・Lint・フォーマット・単体テストを実行します。実PostgreSQLの結合テストは専用DBで別途実行します。一般公開は実DB・E2E・本番相当環境などの証拠を確認して判定します。[テスト方針と実行手順](docs/development/testing.md)・[公開品質ゲート](https://github.com/konyee11/koyori/issues/10)
 
 ## ローカル開発
 
 ### 前提環境
 
-- Node.js 24
-- pnpm 12
+- Node.js 26系を使用するCIに合わせてローカルも26系を用意します。`package.json`にはNode.jsのバージョン指定がなく、厳密な統一は[Issue #23](https://github.com/konyee11/koyori/issues/23)で行います。
+- pnpm 12.16.1（`package.json`の`packageManager`に記載）。
+- DockerとDocker Compose（ローカルPostgreSQL用）。
 
 ### セットアップ
 
-リポジトリをクローンします。
+リポジトリへのアクセス権を持つ状態でクローンし、依存関係とローカル設定を準備します。
 
 ```bash
 git clone https://github.com/konyee11/koyori.git
 cd koyori
+pnpm install --frozen-lockfile
+cp .env.example .env.local
 ```
 
-依存パッケージをインストールします。
+`.env.local`にローカルDB用の`POSTGRES_PASSWORD`を設定し、同じパスワードを`DATABASE_URL`に指定します。接続先の形式は`postgresql://koyori:YOUR_LOCAL_PASSWORD@127.0.0.1:5432/koyori`です。URLの予約文字をパスワードに使う場合は接続URL内でパーセントエンコードします。
+
+`BETTER_AUTH_SECRET`には`openssl rand -hex 32`などで生成した値を設定します。メール送信を使う場合は`RESEND_API_KEY`・`RESEND_FROM_EMAIL`を追記し、Google Booksと実通信する場合は`GOOGLE_BOOKS_API_KEY`を設定します。開発用の値を使い、秘密情報はGitに含めないでください。
 
 ```bash
-pnpm install
+docker compose --env-file .env.local up -d db
 ```
 
-開発サーバーを起動します。
+PostgreSQLが起動し、`DATABASE_URL`の接続先がローカルの`koyori`であることを確認してから、既存のマイグレーションを適用します。
 
 ```bash
+pnpm exec drizzle-kit migrate
 pnpm dev
 ```
 
-ブラウザで http://localhost:3000 を開きます。
+ブラウザで[ローカル開発サーバー](http://localhost:3000)を開きます。変更後は`pnpm typecheck`、`pnpm lint`、`pnpm format:check`、`pnpm test`で確認できます。
 
-### コードの検査
+## 設計・開発資料
 
-ESLint：
-
-```bash
-pnpm lint
-```
-
-TypeScript：
-
-```bash
-pnpm exec tsc --noEmit
-```
+- [設計資料の索引](docs/README.md)・[要件定義](docs/requirements.md)・[実装計画](docs/roadmap.md)
+- [開発ワークフロー](docs/development/workflow.md)・[テスト方針](docs/development/testing.md)・[AIエージェント向け指示](AGENTS.md)
 
 ## ライセンス
 
-未定
+Koyoriの独自部分の著作権は著作権者に帰属し、すべての権利を留保します。本リポジトリを通じた一般的な再利用許諾は付与しません。第三者のライブラリ・素材にはそれぞれのライセンスが適用されます。
