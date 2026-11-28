@@ -18,7 +18,7 @@
 - **手紙の受信履歴・読書記録・推薦の世代関係は別々に保持**する。
 - ユーザーごとの操作制限とデータの整合性を、業務ロジックだけでなくDB制約・トランザクションで保証する。
 - 公開済みの手紙は削除後も世代関係を維持するための最小限のレコードを残す。
-- **`better-auth@1.7.26`と`@better-auth/drizzle-adapter@1.7.26`を完全固定**。Better Auth管理テーブルと追加フィールドの実スキーマは、その版のスキーマ生成とDrizzleマイグレーションで確認する。Userと共用する`user`を除く認証専用物理テーブルは業務エンティティ数に含めない。
+- **`better-auth@1.7.28`と`@better-auth/drizzle-adapter@1.7.28`を完全固定**。Better Auth管理テーブルと追加フィールドの実スキーマは、その版のスキーマ生成とDrizzleマイグレーションで確認する。Userと共用する`user`を除く認証専用物理テーブルは業務エンティティ数に含めない。
 
 ### 1.1 DB制約とサービス層の責務
 
@@ -298,7 +298,7 @@ erDiagram
 
 ### 3.2 Better Auth管理テーブル・認証レート制限
 
-- **保存先確定**：Better Auth 1.7.26の`rateLimit.storage = "database"`を利用し、既存のNeon PostgreSQLに認証用のリクエスト回数を保存する。別Redis等は導入しない。
+- **保存先確定**：Better Auth 1.7.28の`rateLimit.storage = "database"`を利用し、既存のNeon PostgreSQLに認証用のリクエスト回数を保存する。別Redis等は導入しない。
 - **物理テーブル**：固定版の生成スキーマとSQLを正本とする。mainには次の4つがUserに加えて存在する。
 
 | 物理名         | 役割                         | 主な制約・索引／削除動作                                                 |
@@ -958,7 +958,7 @@ RETURNING published_count;
 
 ### 10.1 退会再認証補助表（`account_deletion_rate_limits`）
 
-**確定した設計**：独自の`deleteAccountAction`の再認証試行を、認証済みセッションの**本人User ID単位**で、**最初に許可した試行から300秒の固定窓につき最大5回**に制限する。直近300秒を毎回数え直す移動窓は採用しない。Neon PostgreSQLに専用補助表`account_deletion_rate_limits`を1つ設け、Better Auth 1.7.26内部の`rate_limit`表は流用せず、Redisも追加しない。処理とエラーの正本は[09_アカウント退会](api/09-account-deletion.md)第17.11〜17.15節。設計判断：[005_アカウント退会方式](../adr/0005-account-deletion.md)。
+**確定した設計**：独自の`deleteAccountAction`の再認証試行を、認証済みセッションの**本人User ID単位**で、**最初に許可した試行から300秒の固定窓につき最大5回**に制限する。直近300秒を毎回数え直す移動窓は採用しない。Neon PostgreSQLに専用補助表`account_deletion_rate_limits`を1つ設け、Better Auth 1.7.28内部の`rate_limit`表は流用せず、Redisも追加しない。処理とエラーの正本は[09_アカウント退会](api/09-account-deletion.md)第17.11〜17.15節。設計判断：[005_アカウント退会方式](../adr/0005-account-deletion.md)。
 
 **物理カラム・制約**
 

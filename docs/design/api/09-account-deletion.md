@@ -148,7 +148,7 @@ const invalidCurrentPasswordResult: DeleteAccountResult = {
 
 - `fieldErrors.currentPassword`で画面のパスワード欄へ安全に案内する。**パスワード入力値・ハッシュ・再認証に利用したBetter Auth内部情報は返さない**。`fieldErrors`は共通型では任意だが、このエラーでは入力欄との対応を明示する。
 - **処理の優先順**：①セッション確認（未認証なら`UNAUTHENTICATED`）→②退会フォーム入力検証（`confirmed === true`、`currentPassword`が非空であることなど）→③認証試行制限の検査（到達済みなら`RATE_LIMITED`）→④Better Authの本人パスワード照合。**一致しない場合はその時点で中止し、退会DBの削除・匿名化もR2削除も一切行わない**。オンボーディング未完了は退会の拒否理由にしない（第17.3節）。
-- **内部エラーの翻訳は厳密に**：現行C案で利用するBetter Auth 1.7.26のサーバー用verifyPasswordの不一致・失効・内部障害を区別する。旧標準deleteUserの例外コードをverifyPasswordに無検証で転用しない。ただし**資格情報アカウント不在、接続障害、セッション失効、削除処理の途中失敗を一律に`VALIDATION_ERROR`へ変換しない**。実装時に採用版の例外型・コードを型チェックと統合テストで確かめ、不一致を確実に識別できる場合だけ上記のDTOへ翻訳する。
+- **内部エラーの翻訳は厳密に**：現行C案で利用するBetter Auth 1.7.28のサーバー用verifyPasswordの不一致・失効・内部障害を区別する。旧標準deleteUserの例外コードをverifyPasswordに無検証で転用しない。ただし**資格情報アカウント不在、接続障害、セッション失効、削除処理の途中失敗を一律に`VALIDATION_ERROR`へ変換しない**。実装時に採用版の例外型・コードを型チェックと統合テストで確かめ、不一致を確実に識別できる場合だけ上記のDTOへ翻訳する。
 - **試行制限の維持**：不一致でも再認証試行制限の対象として集計する。**`RATE_LIMITED`に達した後はパスワード照合を続けない**。ログイン用`/sign-in/email`のレート制限が、Server Actionからの`auth.api.verifyPassword`呼出しへ自動適用されるとは仮定しない。**第17.11節で退会Action独自の上限は5分間で5回と確定**。本人ID単位・固定窓・原子的予約は第17.12〜17.15節で確定済み。
 - **UIとデータの扱い**：[04_画面設計](../ui.md)第10.3節に従い、エラー時は退会確認画面を維持し、利用者にパスワードの修正機会を与える。セキュリティ上、**入力済みパスワードをレスポンスやサーバーログに戻さず、画面側でも再入力を基本とする**。画面設計09C-②・③（2026-11-25確定）に従い、同一画面でのパスワード不一致確定時は確認チェックを維持し、入力済みパスワードを消去、伏せ字状態へ戻してパスワード欄にフォーカスを移す。`fieldErrors.currentPassword`を欄直下に表示し、再入力開始時に解除する。再読み込み・再訪時は未チェックに戻す。永続保存しない。削除ボタンの明示操作のみをUIの送信契機とするが、サーバーではUI経由を認可根拠としない。サーバー側の `confirmed === true` 検証と現在パスワード再認証の契約は変更しない。
 - **継続する未検証事項**：C案のKoyori側の認証情報削除・業務DB匿名化・FK連鎖が同じトランザクションで全件ロールバック可能かは未実証（第17.17.3節）。単にパスワード不一致時のエラーコードが確定しただけで、退会の安全性が実装済みになったわけではない。
@@ -391,7 +391,7 @@ export async function reserveDeletionReauthSlot(userId: string): Promise<"reserv
 
 1. **入口と認証**：`deleteAccountAction`がセッション本人を取得し、`confirmed === true`・`currentPassword`のZod形式を検証。オンボーディング状態は退会の拒否理由にしない。`user.deleteUser.enabled: false`を明示し、旧標準削除HTTP・トークンコールバックは既存Route Handlerでも拒否する。
 2. **固定窓の試行予約**：第17.11〜17.15節の`account_deletion_rate_limits`で本人の試行枠を**別の短いTxで先にCOMMIT**する。`RATE_LIMITED`なら照合せず終了。DB障害ではfail closed。
-3. **再認証に使う資格情報のスナップショット**：サーバーで本人のCredential Accountを一意に特定し、現在のパスワードハッシュと更新時点（存在する場合）を**サーバーの一時メモリだけ**で参照する。次にBetter Auth 1.7.26の`auth.api.verifyPassword`を**本人のセッションヘッダー付き**で呼ぶ。不一致は既存の`VALIDATION_ERROR`／`fieldErrors.currentPassword`へ変換。内部ハッシュ・秘密値をログ／レスポンスに含めない。照合結果がこのスナップショットより新しい資格に対するものであっても、後続の一致チェックで**安全側に中止**する。
+3. **再認証に使う資格情報のスナップショット**：サーバーで本人のCredential Accountを一意に特定し、現在のパスワードハッシュと更新時点（存在する場合）を**サーバーの一時メモリだけ**で参照する。次にBetter Auth 1.7.28の`auth.api.verifyPassword`を**本人のセッションヘッダー付き**で呼ぶ。不一致は既存の`VALIDATION_ERROR`／`fieldErrors.currentPassword`へ変換。内部ハッシュ・秘密値をログ／レスポンスに含めない。照合結果がこのスナップショットより新しい資格に対するものであっても、後続の一致チェックで**安全側に中止**する。
 4. **単一PostgreSQL削除Tx**：`db.transaction(async tx => ...)`の**同じ`tx`接続**で本人User行を`FOR UPDATE`、本人SessionとCredential Accountを再照会・ロックする。Session有効性・User存在・資格情報の同一性とパスワードハッシュ／アカウント更新時点が再認証前のスナップショットと一致することを確認。照合に使用した現在のSessionとCredential Accountを特定し直し、別の有効Sessionや別Accountで代用しない。失効・変更・二重退会・FK競合なら**ROLLBACK／安全な失敗**。外部のBetter Auth APIやパスワードハッシュ照合をこのTx内で再実行しない。
 5. **匿名化と非FKトークン清掃**：本人の未削除Letterを`deleted_at`設定、`author_user_id`・`addressee`・`body`・`published_at`・`delivery_suspended_at`のNULL化で既存のCHECKに一致させ、世代骨格を維持。`verification`はUser FKがないため、固定版の識別子／値の形式を調査し**本人に属すると証明できる記録のみ**削除する（例えば固定版の`reset-password:<token>`＋`value = user.id`）。セッション・Accountの手動一括削除は重複実装しない。
 6. **User行削除と確定**：対象本人のUser行を**1件**削除し、User参照FKのON DELETE CASCADE／SET NULLでSession・Account・業務テーブルを整理。ReadingRecord→ReceivedLetter→DeliveryBatchの複合FKを含む具体的な削除順序はDB設計第10.3節に従い実装前に確定する。必要な本人従属行の明示削除は同じTx内で行う。1件以外・制約エラー・途中例外はTx全体をロールバックし、本人Letterの匿名化も残さない。成功COMMITの確認後にだけ退会成功を返す。COMMIT結果不明なら成功と断定しない。
@@ -403,7 +403,7 @@ export async function reserveDeletionReauthSlot(userId: string): Promise<"reserv
 
 | ID      | 検証内容                                                             | 合格条件                                                                          |
 | ------- | -------------------------------------------------------------------- | --------------------------------------------------------------------------------- |
-| DEL-C01 | Better Auth 1.7.26固定版のDrizzle生成スキーマと実DBのFK監査          | Account／SessionのUser FKが`CASCADE`、業務関係の`CASCADE`／`SET NULL`が要件どおり |
+| DEL-C01 | Better Auth 1.7.28固定版のDrizzle生成スキーマと実DBのFK監査          | Account／SessionのUser FKが`CASCADE`、業務関係の`CASCADE`／`SET NULL`が要件どおり |
 | DEL-C02 | 誤パスワード・確認チェック未完了・試行回数超過                       | Letter／User／認証データが無変更。試行予約だけは固定窓規則どおり維持              |
 | DEL-C03 | 本人確認後にパスワード再設定・別端末ログアウト・セッション失効       | DB Tx開始時の現行ハッシュ／Session再確認で退会拒否                                |
 | DEL-C04 | Letter匿名化後、非FK認証トークン清掃後、User削除直前／直後の障害注入 | Letter・ReadingRecord・Feedback・User・Session・Accountが**全て元に戻る**         |
