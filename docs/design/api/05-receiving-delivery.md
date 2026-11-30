@@ -9,17 +9,17 @@
 
 > **位置づけ**：本章は既存の要件定義第10章、DB設計の`DeliveryBatch`・`ReceivedLetter`、画面設計2章の確定事項をAPIへ落とし込む**設計案**。外部向けREST APIではなく、Next.js Server Components／Server Actionsで実現する。業務条件・共通`ActionResult<T>` ・9コード・排他方針は確定済み。関数名・個別DTO・エラー割当て等は実装時に具体化する。2026-11-24のmainでは認証・進捗ゲート付き/receive仮画面のみを確認。受信組・配信履歴・業務処理は未実装／未検証（第8.13節）。
 >
-> **2026-11-25確定（BR-46）**：「また今度」の任意読了登録（初期OFF）がONの場合のみ必要な読書記録を作成・更新。既存推薦元は維持、今回の手紙へ紐づけず通知なし。選択後の補充なし。
+> **2026-11-25確定（BR-46）**：「また今度」の任意読了登録（初期OFF）がONの場合のみ必要な読書記録を作成・更新。既存推薦元は維持、今回の手紙へ紐づけず通知なし。選択後の補充なし。現行の表示文言は「見送る」。
 
 ### 8.1 エントリポイント
 
-| 関数名（案）                  | 種別             | 入力                                 | 主な役割                                                         |
-| ----------------------------- | ---------------- | ------------------------------------ | ---------------------------------------------------------------- |
-| `getReceiveState`             | サーバー側クエリ | なし（ユーザーはセッション由来）     | 現在の組・3スロット・新組開始資格を取得。DBの状態を変えない      |
-| `startDeliveryBatchAction`    | Server Action    | なし                                 | 新組をJSTで日次1回まで開始し、1〜3通を同時配信                   |
-| `openReceivedLetterAction`    | Server Action    | `{ receivedLetterId: number }`       | 本人の現行未選択手紙を開封・本文取得                             |
-| `selectReceivedLetterAction`  | Server Action    | `SelectReceivedLetterInput`（8.5節） | 読んでみる／また今度の確定。任意読了登録・必要な通知も同時に確定 |
-| `replaceReceivedLetterAction` | Server Action    | `{ receivedLetterId: number }`       | 削除または管理者停止された現行未選択手紙の同スロット手動交換     |
+| 関数名（案）                  | 種別             | 入力                                 | 主な役割                                                       |
+| ----------------------------- | ---------------- | ------------------------------------ | -------------------------------------------------------------- |
+| `getReceiveState`             | サーバー側クエリ | なし（ユーザーはセッション由来）     | 現在の組・3スロット・新組開始資格を取得。DBの状態を変えない    |
+| `startDeliveryBatchAction`    | Server Action    | なし                                 | 新組をJSTで日次1回まで開始し、1〜3通を同時配信                 |
+| `openReceivedLetterAction`    | Server Action    | `{ receivedLetterId: number }`       | 本人の現行未選択手紙を開封・本文取得                           |
+| `selectReceivedLetterAction`  | Server Action    | `SelectReceivedLetterInput`（8.5節） | 読んでみる／見送るの確定。任意読了登録・必要な通知も同時に確定 |
+| `replaceReceivedLetterAction` | Server Action    | `{ receivedLetterId: number }`       | 削除または管理者停止された現行未選択手紙の同スロット手動交換   |
 
 - 引数に`userId`、`letterId`、`bookId`、`generation`、`deliveryReason`、`batchDateJst`などを渡して判定させない。これらはサーバーで取得・導出する。
 - `receivedLetterId`は**DBで実際に配信された個別履歴のID**。同じスロットに後続配信があれば古いIDは無効な操作対象となる。`batchId + slotNumber`だけで「現在の手紙」を黙って対象にすると、遅延操作が別の手紙へ適用される危険がある。
@@ -78,6 +78,8 @@ type ReceiveState = {
 - `envelope`でも未開封時は**宛名以外の本文・書籍情報・世代・作者情報を返さない**。開封済み未選択の本文は`openReceivedLetterAction`で認可を確認して取得する。
 - 通常の状態取得では最新組だけを返すため、新組開始後に旧組の封筒をcanReplace:falseで追加表示する必要はない。古い組のIDを指定した操作は拒否する。新組開始による旧資格の失効は最新組の入れ替わりで判断し、旧行へ終了時刻を保存しない。
 - DTOに含むのは表示・操作に必要な情報だけ。未開封／開封済み封筒の状態取得にLetter ID・Book ID・Google Volume ID・作者ID等を追加せず、HTML／RSC payload・事前fetch・キャッシュ・エラー等からも漏らさない。本人ごとの状態を共有キャッシュへ格納しない。取得中・失敗を候補0件と混同しない。
+
+**出会いナビへの最小投影**。本人・進捗ゲート付きの `getReceiveState` の状態判定を再利用し、最新組の現行 `envelope`（未開封・開封済み未選択）を数えて0〜3とする。有効な交換分も含め、選択済み・削除・停止・空を除外する。初回開封だけでは減らさず、選択・削除・停止・交換後は最新を反映する。 `canStartNewBatch` を別に渡し、残数から資格を推測しない。本文・宛名・作者情報・操作IDをナビへ渡さず、共有キャッシュに保存しない。取得失敗・取得前・未接続は0件に置換しない。ナビ押下は `/receive` への遷移だけ。P03で表示構造、P09で受信状態を接続する。
 
 ### 8.3 `startDeliveryBatchAction`：新しい受信組
 
@@ -175,6 +177,8 @@ type SelectionData = {
 
 - 古いreceivedLetterIdへの再送・別タブの競合は最新組・履歴検査で拒否する。ReadingRecordの更新・ReceivedLetterの選択・必要なNotificationが途中で失敗した場合は全体をROLLBACKする。通信結果不明時は状態を再取得する。
 
+表示文言は「見送る」に統一する。内部 `declined`、BR-46、任意読了登録の初期OFF、通知・補充なし、Tx・補償交換の手順は維持する。
+
 ### 8.6 `replaceReceivedLetterAction`：削除・管理者停止の補償交換
 
 ![削除・停止手紙の補償交換](../../assets/05-04-delivery-replacement.svg)
@@ -246,6 +250,8 @@ type ReplacementData =
 10. 選択・交換の二重送信、複数タブ、古い`receivedLetterId`指定、通信断。
 11. PostgreSQLの`FOR UPDATE`・`FOR SHARE`取得順序、デッドロック、採番IDの順序仮定を実DB結合テストで検証。
 12. `declined`かつ`registerFinished: true`で既存want_to_readの場合、元推薦元NULL／非NULL双方について既存行更新・推薦元維持・通知ゼロ・選択との原子性を検証する。OFFでは既存記録を一切変更しない。
+
+ナビの追加検証（未実施）：0〜3、初回開封、選択、削除・停止と有効な交換、残数と開始資格の別判定、失敗・未接続と0の区別、ナビ遷移による配信行非作成、画面共通DTOに手紙固有情報を含めないこと。
 
 ### 8.10 既存読書記録との競合（BR-46確定）
 
