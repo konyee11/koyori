@@ -306,7 +306,9 @@ SELECT id FROM "user" WHERE id = $1 FOR NO KEY UPDATE;
 | `replaceReceivedLetterAction` | **受信者User`FOR UPDATE`→交換資格確認→候補Letter`FOR SHARE`→Block再確認→新規配信**                                                                          | 削除・停止補償交換の既存資格を維持                                                         |
 | `sendFeedbackAction`          | **非ロック予備照会→送受信者UserをID昇順で`FOR NO KEY UPDATE`→ReadingRecord`FOR UPDATE`→Letter`FOR UPDATE`→Block再確認→Feedback・必要なNotification INSERT** | 感想の宛先Aが送信者Bをブロック中なら感想を拒否。送信者BがAをブロック中なら通知抑止を別判定 |
 | `finishReadingRecordAction`   | **本人User`FOR NO KEY UPDATE`→ReadingRecordロック→Block再確認→読了・必要な通知確定**                                                                        | 本人が通知先をブロック中なら通知しない                                                     |
-| その他の通知生成              | **通知発生元Userを`FOR NO KEY UPDATE`（既存`FOR UPDATE`取得済みなら不要）→Block再検証→Notification INSERT**                                                 | 読取クエリ・既存通知の既読化には追加しない                                                 |
+| `openReceivedFeedbackAction`  | 受取人本人User行 `FOR NO KEY UPDATE` → 同じTx・接続の別SQLで最新のBlock・所有権・対象状態を再確認 → `opened_at IS NULL` の場合だけ更新 → COMMIT後に結果返却 | 本人User消失・認可不可では更新せず、本文も返さない。再操作時は初回日時を保持               |
+| `markNotificationReadAction`  | 受取人本人User行 `FOR NO KEY UPDATE` → 同じTx・接続の別SQLで最新のBlock・所有権・対象状態を再確認 → `read_at IS NULL` の場合だけ更新 → COMMIT後に結果返却   | 本人User消失・認可不可では更新せず、再操作時は初回日時を保持                               |
+| その他の通知生成              | **通知発生元Userを`FOR NO KEY UPDATE`（既存`FOR UPDATE`取得済みなら不要）→Block再検証→Notification INSERT**                                                 | 通知生成時に限る。純粋な読取に一律の排他ロックは追加しない                                 |
 
 **感想送信のID特定**：送信元本人のReadingRecordと推薦元Letterを非ロックで予備照会し、宛先のUser IDを特定する。その後**送受信者のUser行をID昇順にロック**し、既存の`ReadingRecord→Letter`の相対順で行ロックして本人所有、`finished`、推薦元・作者IDの一致、在籍・手紙非削除、Block、未送信を再検証。途中で変わった場合は送信先を勝手に差し替えず、失敗またはトランザクション全体の限定的再試行とする。宛先IDをクライアント入力から信用しない。
 
