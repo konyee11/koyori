@@ -306,7 +306,9 @@ SELECT id FROM "user" WHERE id = $1 FOR NO KEY UPDATE;
 | `replaceReceivedLetterAction` | **受信者User`FOR UPDATE`→交換資格確認→候補Letter`FOR SHARE`→Block再確認→新規配信**                                                                          | 削除・停止補償交換の既存資格を維持                                                         |
 | `sendFeedbackAction`          | **非ロック予備照会→送受信者UserをID昇順で`FOR NO KEY UPDATE`→ReadingRecord`FOR UPDATE`→Letter`FOR UPDATE`→Block再確認→Feedback・必要なNotification INSERT** | 感想の宛先Aが送信者Bをブロック中なら感想を拒否。送信者BがAをブロック中なら通知抑止を別判定 |
 | `finishReadingRecordAction`   | **本人User`FOR NO KEY UPDATE`→ReadingRecordロック→Block再確認→読了・必要な通知確定**                                                                        | 本人が通知先をブロック中なら通知しない                                                     |
-| その他の通知生成              | **通知発生元Userを`FOR NO KEY UPDATE`（既存`FOR UPDATE`取得済みなら不要）→Block再検証→Notification INSERT**                                                 | 読取クエリ・既存通知の既読化には追加しない                                                 |
+| `openReceivedFeedbackAction`  | 受取人本人User行 `FOR NO KEY UPDATE` → 同じTx・接続の別SQLで最新のBlock・所有権・対象状態を再確認 → `opened_at IS NULL` の場合だけ更新 → COMMIT後に結果返却 | 本人User消失・認可不可では更新せず、本文も返さない。再操作時は初回日時を保持               |
+| `markNotificationReadAction`  | 受取人本人User行 `FOR NO KEY UPDATE` → 同じTx・接続の別SQLで最新のBlock・所有権・対象状態を再確認 → `read_at IS NULL` の場合だけ更新 → COMMIT後に結果返却   | 本人User消失・認可不可では更新せず、再操作時は初回日時を保持                               |
+| その他の通知生成              | **通知発生元Userを`FOR NO KEY UPDATE`（既存`FOR UPDATE`取得済みなら不要）→Block再検証→Notification INSERT**                                                 | 通知生成時に限る。純粋な読取に一律の排他ロックは追加しない                                 |
 
 **感想送信のID特定**：送信元本人のReadingRecordと推薦元Letterを非ロックで予備照会し、宛先のUser IDを特定する。その後**送受信者のUser行をID昇順にロック**し、既存の`ReadingRecord→Letter`の相対順で行ロックして本人所有、`finished`、推薦元・作者IDの一致、在籍・手紙非削除、Block、未送信を再検証。途中で変わった場合は送信先を勝手に差し替えず、失敗またはトランザクション全体の限定的再試行とする。宛先IDをクライアント入力から信用しない。
 
@@ -317,6 +319,8 @@ SELECT id FROM "user" WHERE id = $1 FOR NO KEY UPDATE;
 - **必須試験（未実施）**：逆方向Block同時INSERT、ブロック登録／解除と初回配信・補償交換、感想送信の先勝ち・後勝ち、通知抑止、User退会・Letter削除・ReadingRecord更新とのロック循環、FKの`FOR KEY SHARE`との競合、PostgreSQL`READ COMMITTED`で待機後の別SQLによる再確認、タイムアウト・ロールバック・限定的再試行、ロック保持時間と応答性能。**デッドロックが絶対起きないとは断定しない**。
 
 **第16.10節でA案確定**：受信中、候補作者Userへの**明示的な追加排他ロックは取得しない**。受信者Userロックと候補Letterの`FOR SHARE`、確定直前のBlock・Letter再検証を採用する。第16.11節でブロックAPIの主要契約と実DB検証事項をまとめる。
+
+**感想開封・通知既読化との同期**。共通同期点は受取人本人User行の `FOR NO KEY UPDATE`。原則 `READ COMMITTED` で、本人User行が消失した場合は更新しない。取得後は同じTx・同じ接続の別SQLで最新のBlock・所有権・対象状態を再確認し、不可なら本文を返さず日時も更新しない。初回だけ条件付きで更新し、再操作では日時を保持する。結果はCOMMIT成功後に返し、外部API通信はロック外で行う。単なる読取には一律に排他ロックを課さない。
 
 ### 16.10 候補作者Userへの追加排他ロック（2026-11-21・A案確定）
 
@@ -372,7 +376,7 @@ SELECT id FROM "user" WHERE id = $1 FOR NO KEY UPDATE;
 | Aを発生元とするB宛の読んでみる／読了通知 | A→Bで通知だけ抑止                           | Aの受信者FOR UPDATEまたは通常読了FOR NO KEY UPDATE          |
 | A→Bの登録・解除                          | Aが設定する関係のみ変更                     | A FOR NO KEY UPDATE                                         |
 
-ブロック登録済みでも既存の受信手紙の選択・既存感想の閲覧・既存通知の既読化・公開プロフィール閲覧を一律に禁止しない。感想送信の可否と通知生成の可否を分ける。Blockによる通知抑止は業務処理全体を失敗させる理由ではなく、必要な通知のINSERT障害とは別の正常条件である（分冊05第8章、分冊06第4・15章）。
+既存の受信手紙の選択・公開プロフィール閲覧は現行条件のまま。受信感想の閲覧と通知の既読化には現在のBlockによる表示制限を適用する。感想送信の可否と通知生成の可否を分ける。Blockによる通知抑止は業務処理全体を失敗させる理由ではなく、必要な通知のINSERT障害とは別の正常条件である（分冊05第8章、分冊06第4・15章）。
 
 **実DBで確認する競合**
 
@@ -387,6 +391,12 @@ SELECT id FROM "user" WHERE id = $1 FOR NO KEY UPDATE;
 | ロック中の障害・COMMIT結果不明    | Tx中断確定時のみ安全な限定再試行。結果不明は現在の本人一覧の照会を優先                                        |
 
 **ロック順序の必須確認**：逆方向Block登録におけるFOR NO KEY UPDATEとFOR KEY SHAREの互換性は、全業務のデッドロック不在を保証しない。例えばブロック者Userを先に取得した登録処理が相手UserへのFK確認を待ち、同じ相手の退会・受信・名刺／読書記録削除等の強いFOR UPDATEが別の業務行を待つ場合を含め、暗黙のFKロック、CASCADE、Letter・ReadingRecord・Notificationの順序を実DBで検証する。既存の候補作者Userへの追加排他ロックを行わない方針を変えず、必要な設計修正は根拠を確認して関連設計書へ反映する。ロックタイムアウト・再試行数の具体値は実装時の判断。SQLSTATEや例外原因を分類し、DB障害全般を重複や対象不在に変換しない。
+
+**既存データの表示制限（ADR-021）**。AがBをBlockした場合、BからAへの受信感想とBを発生元とするA宛て既存通知はページング前に除外し、未読数にも含めない。本文取得・開封・既読化・遷移先解決も `NOT_FOUND` 相当。新規通知の抑止方向（A→B）とは独立で、逆向きのBlockも独立判定する。AからBへの既存送信感想は本人が引き続き閲覧でき、既存推薦・読書記録・連鎖・統計・読者一覧・公開プロフィールは維持する。行は削除せず、解除後は元の日時・開封・既読状態で表示し、生成されなかった通知や配信を補填しない。発生元退会でNULLになる通知と感想削除には既存の退会規則を適用する。登録・解除自体は相手に通知しない。
+
+成功後は関連一覧・未読数・カーソルを破棄して先頭から取得する。Block成功後の再取得失敗では古い影響対象を表示せず、Action成功と再取得結果を分ける。古い結果・応答、リアルタイム同期・表示済み内容の限界は[画面設計](../ui.md)第9章に従う。
+
+**追加検証（未実施）**。受信側と送信側、直接ID、ページング・未読件数、通知の遷移先だけ消失するケース、解除・匿名化を比較する。Block先行なら開封／既読化は不成立で日時不変、開封／既読化先行なら日時が残り後から非表示になる。両順序と退会・暗黙FK・デッドロック・タイムアウトは実PostgreSQLで確認する。
 
 ### 16.13 現行実装・残る判断（2026-11-24）
 

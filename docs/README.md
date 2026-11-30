@@ -76,6 +76,8 @@
 | `Decisions/018_メールアドレス変更の採用時期.md`               | [adr/0018-email-change-timing.md](adr/0018-email-change-timing.md)                                                     |
 | `Decisions/019_UI・アニメーションライブラリの選定.md`         | [adr/0019-ui-and-animation-libraries.md](adr/0019-ui-and-animation-libraries.md)                                       |
 
+移行後の追加ADR：[020 画面ルーティングとUI状態管理](adr/0020-routing-and-ui-state.md)・[021 ブロックによる既存データの表示制限](adr/0021-block-visibility.md)。
+
 ## 図解
 
-[`docs/assets/`](assets/) に正式設計用SVGを収録する。個々の図は対応する設計書・API分冊から参照する。
+[`docs/assets/`](assets/) に正式設計用SVGを収録する。個々の図は対応する設計書・API分冊から参照する。Issue #18のUX再設計に対応するSVG 12点は更新済み。正式仕様は対応する設計書の本文・API分冊・ADRを優先する。
