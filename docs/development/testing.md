@@ -16,7 +16,7 @@
 | Playwright                  | 実ブラウザ・サーバー・DBを通る主要E2Eフロー              | 導入予定                                                                                 |
 | Preview／Production相当環境 | 実外部サービス、アクセス保護、環境差、ビルド・監視・復旧 | [Issue #20](https://github.com/konyee11/koyori/issues/20)以降で整備・検証予定            |
 
-[CI](../../.github/workflows/ci.yml)の `quality` ジョブは、ロックファイルを固定して依存関係を導入し、既存の品質チェックとPostgreSQL 17の結合テストを実行する。ジョブごとに専用の `koyori_test` を用意し、一時的な接続設定を既存ガードに通したうえで、Drizzleのマイグレーションと結合テストを実行する。本番ビルド・主要E2Eは今後の拡張対象とする。
+[CI](../../.github/workflows/ci.yml)の `quality` ジョブは、ロックファイルを固定して依存関係を導入し、既存の品質チェックとPostgreSQL 18の結合テストを実行する。ジョブごとに専用の `koyori_test` を用意し、一時的な接続設定を既存ガードに通したうえで、Drizzleのマイグレーションと結合テストを実行する。本番ビルド・主要E2Eは今後の拡張対象とする。
 
 secret-scan ジョブは、PR・Pushで追加されたコミットのパッチを、マージコミットの差分も含めてGitleaksに渡す。履歴と検査の完了を確認できない場合はジョブを失敗させ、検出内容はログやレポートに残さない。CIの権限は必要最小限とする。
 
@@ -35,7 +35,7 @@ secret-scan ジョブは、PR・Pushで追加されたコミットのパッチ�
 
 ## 実PostgreSQL結合テスト
 
-[ローカル開発手順](../../README.md#ローカル開発)でDocker ComposeのPostgreSQL 17を起動する。`.env.local`にはローカル開発DB `koyori` の接続情報を設定する。接続先ガードはPostgreSQLのURL、`localhost`または`127.0.0.1`、既定ポートまたは5432、DB名`koyori`を確認したうえで、接続先DB名を`koyori_test`へ切り替える。シェルから継承される`DATABASE_URL`がある場合も、ローカル開発DBを指すことを確認する。[Vitest結合テスト設定](../../vitest.integration.config.mts)・[Drizzleテスト用設定](../../drizzle.test.config.ts)
+[ローカル開発手順](../../README.md#ローカル開発)でDocker ComposeのPostgreSQL 18を起動する。`.env.local`にはローカル開発DB `koyori` の接続情報を設定する。接続先ガードはPostgreSQLのURL、`localhost`または`127.0.0.1`、既定ポートまたは5432、DB名`koyori`を確認したうえで、接続先DB名を`koyori_test`へ切り替える。シェルから継承される`DATABASE_URL`がある場合も、ローカル開発DBを指すことを確認する。[Vitest結合テスト設定](../../vitest.integration.config.mts)・[Drizzleテスト用設定](../../drizzle.test.config.ts)
 
 `koyori_test`が存在しない場合は一度だけ作成する。
 

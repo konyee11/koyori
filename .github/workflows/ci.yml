@@ -21,7 +21,7 @@ jobs:
             KOYORI_CI_DB_PASSWORD: ci-${{ github.run_id }}-${{ github.run_attempt }}
         services:
             postgres:
-                image: postgres:17
+                image: postgres:18
                 env:
                     POSTGRES_USER: koyori_ci
                     POSTGRES_PASSWORD: ${{ env.KOYORI_CI_DB_PASSWORD }}

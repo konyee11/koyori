@@ -333,8 +333,8 @@ PostgreSQL＋Drizzleの**独立したDB接続を最低2本**用い、並列リ�
 
 | 環境                          | 接続先                                        | クライアント                          | 必須条件                                                                                                        |
 | ----------------------------- | --------------------------------------------- | ------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
-| ローカル結合テスト            | Docker Compose PostgreSQL 17                  | `pg.Pool`→`drizzle-orm/node-postgres` | `DATABASE_URL` を環境ごとに分離し、独立接続2本以上でロックを試験する                                            |
-| CI結合テスト                  | GitHub ActionsのPostgreSQL 17サービスコンテナ | `pg.Pool`→`drizzle-orm/node-postgres` | CI専用DBへ接続。ロック試験では独立接続2本以上を使う。[テスト方針](../../development/testing.md)を参照           |
+| ローカル結合テスト            | Docker Compose PostgreSQL 18                  | `pg.Pool`→`drizzle-orm/node-postgres` | `DATABASE_URL` を環境ごとに分離し、独立接続2本以上でロックを試験する                                            |
+| CI結合テスト                  | GitHub ActionsのPostgreSQL 18サービスコンテナ | `pg.Pool`→`drizzle-orm/node-postgres` | CI専用DBへ接続。ロック試験では独立接続2本以上を使う。[テスト方針](../../development/testing.md)を参照           |
 | Preview／Production           | **Neon PostgreSQL Pooled connection string**  | **同じ`pg.Pool`→Drizzle**             | **Node.js Runtime**。PgBouncerのtransaction poolingを通す。接続数・ロック待ち・TLSと`SET LOCAL`を本番相当で検証 |
 | Drizzle Kitのマイグレーション | Neonの直接接続URL候補                         | CLI用の独立接続                       | `DATABASE_DIRECT_URL`候補をサーバー／CIの秘密変数で管理。使用方式は導入時に確認                                 |
 
