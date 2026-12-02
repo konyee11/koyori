@@ -72,7 +72,7 @@ cp .env.example .env.local
 
 `BETTER_AUTH_SECRET`には`openssl rand -hex 32`などで生成した値を設定します。メール送信を使う場合は`RESEND_API_KEY`・`RESEND_FROM_EMAIL`に開発用の値を設定し、Google Booksと実通信する場合は`GOOGLE_BOOKS_API_KEY`を設定します。開発用の値を使い、秘密情報はGitに含めないでください。
 
-**PostgreSQL 17から移行する場合：** PostgreSQL 18では専用の新規ボリューム `postgres18_data` を使用し、`/var/lib/postgresql` にマウントします。旧ボリューム `postgres_data` のデータは自動的には移行されません。旧環境で `pg_dump` によるバックアップを取得してから切り替え、`pg_restore` による復元・データ整合性確認・実DB結合テストを実施してください。移行・復旧の確認が完了するまで旧ボリュームとバックアップを保持し、`docker compose down -v` は実行しないでください。
+**PostgreSQL 17から移行する場合：** PostgreSQL 18では専用の新規ボリューム `postgres18_data` を使用し、`/var/lib/postgresql` にマウントします。旧ボリューム `postgres_data` のデータは自動的には移行されません。旧環境で `pg_dump --format=custom` によるバックアップを取得してから切り替え、`pg_restore` による復元・データ整合性確認・実DB結合テストを実施してください。移行・復旧の確認が完了するまで旧ボリュームとバックアップを保持し、`docker compose down -v` は実行しないでください。
 
 ```bash
 docker compose --env-file .env.local up -d db
