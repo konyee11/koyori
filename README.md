@@ -23,7 +23,7 @@ STEP 1スキップとReadingRecordの制約には実PostgreSQLでの検証記録
 | 領域               | 導入済み                                                                                              | 導入予定                                     |
 | ------------------ | ----------------------------------------------------------------------------------------------------- | -------------------------------------------- |
 | Web・UI            | Next.js 16（App Router）、React 19、TypeScript、Tailwind CSS 4                                        | shadcn/ui、Motion                            |
-| DB・認証・外部連携 | PostgreSQL 17（ローカル）、Drizzle ORM／Kit、pg、Better Auth、Zod、Google Books API、Resend連携コード | Cloudflare R2／CDN、sharp                    |
+| DB・認証・外部連携 | PostgreSQL 18（ローカル）、Drizzle ORM／Kit、pg、Better Auth、Zod、Google Books API、Resend連携コード | Cloudflare R2／CDN、sharp                    |
 | 開発・品質         | pnpm、ESLint、Prettier、Vitest、GitHub Actions                                                        | Storybook、React Testing Library、Playwright |
 | 配備・監視         | Docker Compose（ローカルDB）                                                                          | Vercel、Neon、Sentry                         |
 
@@ -41,7 +41,7 @@ Next.jsの単一アプリに画面・サーバー処理・機能別のServiceを
 
 ## テスト・品質保証
 
-`main`へのPushとPRで、GitHub Actionsが型検査・Lint・フォーマット・単体テスト、専用PostgreSQL 17での結合テスト、Git履歴の秘密情報検査を実行します。一般公開は実DB・E2E・本番相当環境などの証拠を確認して判定します。[テスト方針と実行手順](docs/development/testing.md)・[公開品質ゲート](https://github.com/konyee11/koyori/issues/10)
+`main`へのPushとPRで、GitHub Actionsが型検査・Lint・フォーマット・単体テスト、専用PostgreSQL 18での結合テスト、Git履歴の秘密情報検査を実行します。一般公開は実DB・E2E・本番相当環境などの証拠を確認して判定します。[テスト方針と実行手順](docs/development/testing.md)・[公開品質ゲート](https://github.com/konyee11/koyori/issues/10)
 
 ## ローカル開発
 
@@ -71,6 +71,8 @@ cp .env.example .env.local
 `.env.local`にローカルDB用の`POSTGRES_PASSWORD`を設定し、同じパスワードを`DATABASE_URL`に指定します。接続先の形式は`postgresql://koyori:YOUR_LOCAL_PASSWORD@127.0.0.1:5432/koyori`です。URLの予約文字をパスワードに使う場合は接続URL内でパーセントエンコードします。
 
 `BETTER_AUTH_SECRET`には`openssl rand -hex 32`などで生成した値を設定します。メール送信を使う場合は`RESEND_API_KEY`・`RESEND_FROM_EMAIL`に開発用の値を設定し、Google Booksと実通信する場合は`GOOGLE_BOOKS_API_KEY`を設定します。開発用の値を使い、秘密情報はGitに含めないでください。
+
+**PostgreSQL 17から移行する場合：** PostgreSQL 18では専用の新規ボリューム `postgres18_data` を使用し、`/var/lib/postgresql` にマウントします。旧ボリューム `postgres_data` のデータは自動的には移行されません。旧環境で `pg_dump --format=custom` によるバックアップを取得してから切り替え、`pg_restore` による復元・データ整合性確認・実DB結合テストを実施してください。移行・復旧の確認が完了するまで旧ボリュームとバックアップを保持し、`docker compose down -v` は実行しないでください。
 
 ```bash
 docker compose --env-file .env.local up -d db
