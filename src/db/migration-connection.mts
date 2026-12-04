@@ -2,10 +2,9 @@ import { validateRemoteDatabaseUrl } from "./connection-guard.mts";
 
 type MigrationTarget = "preview" | "production";
 
-type MigrationConnectionEnv = {
-    DATABASE_DIRECT_URL?: string;
-    KOYORI_PREVIEW_DB_HOST?: string;
-    KOYORI_PRODUCTION_DB_HOST?: string;
+type MigrationHosts = {
+    preview: string | undefined;
+    production: string | undefined;
 };
 
 export function resolveMigrationTarget(target: string | undefined): MigrationTarget {
@@ -17,15 +16,13 @@ export function resolveMigrationTarget(target: string | undefined): MigrationTar
 
 export function resolveMigrationDatabaseUrl(
     target: MigrationTarget,
-    env: MigrationConnectionEnv,
+    databaseUrl: string | undefined,
+    hosts: MigrationHosts,
 ): string {
-    return validateRemoteDatabaseUrl(env.DATABASE_DIRECT_URL, {
+    return validateRemoteDatabaseUrl(databaseUrl, {
         environment: target,
         mode: "direct",
-        hosts: {
-            preview: env.KOYORI_PREVIEW_DB_HOST,
-            production: env.KOYORI_PRODUCTION_DB_HOST,
-        },
+        hosts,
     });
 }
 

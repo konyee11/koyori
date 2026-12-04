@@ -15,11 +15,14 @@ const target = resolveMigrationTarget(process.env.KOYORI_MIGRATION_TARGET);
 
 validateMigrationConfirmation(target, process.env.KOYORI_CONFIRM_PRODUCTION_MIGRATION);
 
-const filePath = `.env.migrate.${target}.local`;
-const content = readFileSync(filePath, "utf8");
-const env = parseEnv(content);
+const credentialEnv = parseEnv(readFileSync(`.env.migrate.${target}.local`, "utf8"));
 
-const databaseUrl = resolveMigrationDatabaseUrl(target, env);
+const hostsEnv = parseEnv(readFileSync(".env.migrate.hosts.local", "utf8"));
+
+const databaseUrl = resolveMigrationDatabaseUrl(target, credentialEnv.DATABASE_DIRECT_URL, {
+    preview: hostsEnv.KOYORI_PREVIEW_DB_HOST,
+    production: hostsEnv.KOYORI_PRODUCTION_DB_HOST,
+});
 
 export default defineConfig({
     dialect: "postgresql",

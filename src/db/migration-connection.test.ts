@@ -9,11 +9,7 @@ const previewHost = "ep-sample-preview.c-5.ap-southeast-1.aws.neon.tech";
 const productionHost = "ep-sample-production.c-5.ap-southeast-1.aws.neon.tech";
 const previewUrl = `postgresql://neondb_owner:sample-password@${previewHost}:5432/koyori?sslmode=verify-full`;
 const productionUrl = `postgresql://neondb_owner:sample-password@${productionHost}:5432/koyori?sslmode=verify-full`;
-const previewEnv = {
-    DATABASE_DIRECT_URL: previewUrl,
-    KOYORI_PREVIEW_DB_HOST: previewHost,
-    KOYORI_PRODUCTION_DB_HOST: productionHost,
-};
+const hosts = { preview: previewHost, production: productionHost };
 
 describe("resolveMigrationTarget", () => {
     it.each(["preview", "production"] as const)("%sを対象環境として返す", (target) => {
@@ -69,24 +65,14 @@ describe("resolveMigrationDatabaseUrl", () => {
         ["preview", previewUrl],
         ["production", productionUrl],
     ] as const)("%sの管理用Direct接続URLを返す", (target, databaseUrl) => {
-        expect(
-            resolveMigrationDatabaseUrl(target, {
-                ...previewEnv,
-                DATABASE_DIRECT_URL: databaseUrl,
-            }),
-        ).toBe(databaseUrl);
+        expect(resolveMigrationDatabaseUrl(target, databaseUrl, hosts)).toBe(databaseUrl);
     });
 
     it("Direct接続URLの省略されたポートを補完する", () => {
         const url = new URL(previewUrl);
         url.port = "";
 
-        expect(
-            resolveMigrationDatabaseUrl("preview", {
-                ...previewEnv,
-                DATABASE_DIRECT_URL: url.href,
-            }),
-        ).toBe(previewUrl);
+        expect(resolveMigrationDatabaseUrl("preview", url.href, hosts)).toBe(previewUrl);
     });
 
     it.each([
@@ -114,12 +100,9 @@ describe("resolveMigrationDatabaseUrl", () => {
             "Invalid sslmode",
         ],
     ] as const)("%sを拒否する", (_label, target, databaseUrl, message) => {
-        expect(() =>
-            resolveMigrationDatabaseUrl(target, {
-                ...previewEnv,
-                DATABASE_DIRECT_URL: databaseUrl,
-            }),
-        ).toThrow(new Error(message));
+        expect(() => resolveMigrationDatabaseUrl(target, databaseUrl, hosts)).toThrow(
+            new Error(message),
+        );
     });
 
     it.each([
@@ -129,11 +112,7 @@ describe("resolveMigrationDatabaseUrl", () => {
         ["両方が同一", previewHost, previewHost, "Database hosts must be different"],
     ] as const)("許可ホストは%sの場合に拒否する", (_label, preview, production, message) => {
         expect(() =>
-            resolveMigrationDatabaseUrl("preview", {
-                ...previewEnv,
-                KOYORI_PREVIEW_DB_HOST: preview,
-                KOYORI_PRODUCTION_DB_HOST: production,
-            }),
+            resolveMigrationDatabaseUrl("preview", previewUrl, { preview, production }),
         ).toThrow(new Error(message));
     });
 });
