@@ -12,4 +12,8 @@ const pool = new Pool({
     enableChannelBinding: process.env.VERCEL === "1",
 });
 
+pool.on("error", () => {
+    console.error("[DB] Unexpected error on idle database connection");
+});
+
 export const db = drizzle({ client: pool });
