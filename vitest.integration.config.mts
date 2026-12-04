@@ -1,30 +1,16 @@
-import { loadEnvFile } from "node:process";
 import { fileURLToPath } from "node:url";
 import { defineConfig } from "vitest/config";
+import { getLocalTestDatabaseUrl } from "./src/db/connection-guard.mts";
+import { readFileSync } from "node:fs";
+import { parseEnv } from "node:util";
+import { validateTlsEnvironment } from "./src/db/connection-guard.mts";
 
-// 開発環境の接続情報を読み込む
-loadEnvFile(".env.local");
+validateTlsEnvironment(process.env.NODE_TLS_REJECT_UNAUTHORIZED);
 
-const databaseUrl = process.env.DATABASE_URL;
+const content = readFileSync(".env.local", "utf8");
+const env = parseEnv(content);
 
-if (!databaseUrl) {
-    throw new Error("DATABASE_URL is required");
-}
-
-const url = new URL(databaseUrl);
-
-// ローカルの開発DB以外への接続を拒否する
-if (
-    !["postgres:", "postgresql:"].includes(url.protocol) ||
-    !["localhost", "127.0.0.1"].includes(url.hostname) ||
-    (url.port !== "" && url.port !== "5432") ||
-    url.pathname !== "/koyori"
-) {
-    throw new Error("結合テストはローカルのkoyori DB設定からのみ実行できます");
-}
-
-// 結合テスト用DBへ切り替える
-url.pathname = "/koyori_test";
+const databaseUrl = env.DATABASE_URL;
 
 export default defineConfig({
     resolve: {
@@ -37,7 +23,7 @@ export default defineConfig({
         include: ["tests/integration/**/*.test.ts"],
         testTimeout: 15_000,
         env: {
-            DATABASE_URL: url.toString(),
+            DATABASE_URL: getLocalTestDatabaseUrl(databaseUrl),
         },
     },
 });

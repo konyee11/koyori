@@ -1,13 +1,14 @@
-import { loadEnvFile } from "node:process";
 import { defineConfig } from "drizzle-kit";
+import { readFileSync } from "node:fs";
+import { parseEnv } from "node:util";
+import { validateLocalDatabaseUrl, validateTlsEnvironment } from "./src/db/connection-guard.mts";
 
-loadEnvFile(".env.local");
+validateTlsEnvironment(process.env.NODE_TLS_REJECT_UNAUTHORIZED);
 
-const databaseUrl = process.env.DATABASE_URL;
+const content = readFileSync(".env.local", "utf8");
+const env = parseEnv(content);
 
-if (!databaseUrl) {
-    throw new Error("DATABASE_URL is required");
-}
+const databaseUrl = validateLocalDatabaseUrl(env.DATABASE_URL, "koyori");
 
 export default defineConfig({
     dialect: "postgresql",

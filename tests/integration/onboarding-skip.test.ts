@@ -7,24 +7,9 @@ import { user } from "@/db/auth-schema";
 import { skipOnboardingStep1 } from "@/features/onboarding/services/skip-step1";
 
 import { Client } from "pg";
+import { validateLocalDatabaseUrl } from "@/db/connection-guard.mts";
 
-// テスト専用DB以外への書き込みを防ぐ
-const databaseUrl = process.env.DATABASE_URL;
-
-if (!databaseUrl) {
-    throw new Error("DATABASE_URL is required");
-}
-
-const url = new URL(databaseUrl);
-
-if (
-    !["postgres:", "postgresql:"].includes(url.protocol) ||
-    !["localhost", "127.0.0.1"].includes(url.hostname) ||
-    (url.port !== "" && url.port !== "5432") ||
-    url.pathname !== "/koyori_test"
-) {
-    throw new Error("テスト専用DB以外への接続は禁止です");
-}
+const databaseUrl = validateLocalDatabaseUrl(process.env.DATABASE_URL, "koyori_test");
 
 describe("skipOnboardingStep1", () => {
     const createdUserIds: string[] = [];
@@ -153,7 +138,7 @@ describe("skipOnboardingStep1", () => {
         });
 
         const locker = new Client({
-            connectionString: process.env.DATABASE_URL,
+            connectionString: databaseUrl,
         });
 
         await locker.connect();

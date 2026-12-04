@@ -5,24 +5,9 @@ import { afterEach, describe, expect, it } from "vitest";
 import { db } from "@/db/client";
 import { user } from "@/db/auth-schema";
 import { books, readingRecords } from "@/db/schema";
+import { validateLocalDatabaseUrl } from "@/db/connection-guard.mts";
 
-// テスト専用DB以外への書き込みを防止
-const databaseUrl = process.env.DATABASE_URL;
-
-if (!databaseUrl) {
-    throw new Error("DATABASE_URL is required");
-}
-
-const url = new URL(databaseUrl);
-
-if (
-    !["postgres:", "postgresql:"].includes(url.protocol) ||
-    !["localhost", "127.0.0.1"].includes(url.hostname) ||
-    (url.port !== "" && url.port !== "5432") ||
-    url.pathname !== "/koyori_test"
-) {
-    throw new Error("テスト専用DB以外への接続は禁止です");
-}
+validateLocalDatabaseUrl(process.env.DATABASE_URL, "koyori_test");
 
 describe("ReadingRecordのDB制約", () => {
     const createdUserIds: string[] = [];
