@@ -17,6 +17,12 @@ const DEFAULT_PORT = "5432";
 const ALLOWED_PROTOCOLS = ["postgres:", "postgresql:"];
 const ALLOWED_PORTS = [DEFAULT_PORT, ""];
 
+export function validateTlsEnvironment(rejectUnauthorized: string | undefined): void {
+    if (rejectUnauthorized === "0") {
+        throw new Error("TLS certificate verification must not be disabled");
+    }
+}
+
 export function validateLocalDatabaseUrl(
     databaseUrl: string | undefined,
     expectedDatabase: LocalDatabaseName,

@@ -1,9 +1,10 @@
 import { describe, expect, it } from "vitest";
 import {
     validateLocalDatabaseUrl,
+    validateTlsEnvironment,
     getLocalTestDatabaseUrl,
     validateRemoteDatabaseUrl,
-} from "@/db/connection-guard";
+} from "@/db/connection-guard.mts";
 import { Client } from "pg";
 
 const localUrls = {
@@ -11,6 +12,23 @@ const localUrls = {
     test: "postgres://sample:password@localhost:5432/koyori_test",
     withoutPort: "postgres://sample:password@localhost/koyori",
 };
+
+describe("validateTlsEnvironment", () => {
+    it("証明書検証を無効化する値を固定メッセージで拒否する", () => {
+        expect(() => validateTlsEnvironment("0")).toThrow(
+            new Error("TLS certificate verification must not be disabled"),
+        );
+    });
+
+    it.each([
+        ["未設定", undefined],
+        ["文字列の1", "1"],
+        ["空文字", ""],
+        ["文字列のfalse", "false"],
+    ])("%sを許可する", (_label, value) => {
+        expect(() => validateTlsEnvironment(value)).not.toThrow();
+    });
+});
 
 describe("validateLocalDatabaseUrl", () => {
     describe("URLの解析", () => {
@@ -669,6 +687,18 @@ describe("validateRemoteDatabaseUrl", () => {
                 expect(client.password).toBe(password);
             },
         );
+
+        it("接続文字列のverify-fullが個別指定したSSLオプションを上書きする", () => {
+            const client = new Client({
+                connectionString: validateRemoteDatabaseUrl(
+                    remoteUrls.preview.pooled,
+                    validRemoteOptions,
+                ),
+                ssl: { rejectUnauthorized: true },
+            });
+
+            expect(client.ssl).toStrictEqual({});
+        });
 
         it.each([
             ["通常の設定", "?sslmode=verify-full"],
