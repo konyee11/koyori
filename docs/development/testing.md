@@ -35,7 +35,7 @@ secret-scan ジョブは、PR・Pushで追加されたコミットのパッチ�
 
 ## 実PostgreSQL結合テスト
 
-[ローカル開発手順](../../README.md#ローカル開発)でDocker ComposeのPostgreSQL 18を起動する。`.env.local`にはローカル開発DB `koyori` の接続情報を設定する。接続先ガードはPostgreSQLのURL、`localhost`または`127.0.0.1`、既定ポートまたは5432、DB名`koyori`を確認したうえで、接続先DB名を`koyori_test`へ切り替える。シェルから継承される`DATABASE_URL`がある場合も、ローカル開発DBを指すことを確認する。[Vitest結合テスト設定](../../vitest.integration.config.mts)・[Drizzleテスト用設定](../../drizzle.test.config.ts)
+[ローカル開発手順](../../README.md#ローカル開発)でDocker ComposeのPostgreSQL 18を起動する。`.env.local`にはローカル開発DB `koyori` の接続情報を設定する。接続先ガードはPostgreSQLのURL、`localhost`または`127.0.0.1`、既定ポートまたは5432、DB名`koyori`を確認したうえで、接続先DB名を`koyori_test`へ切り替える。Drizzle KitとVitestのテスト用設定は、どちらも`.env.local`から`DATABASE_URL`を直接読み、上記の検証と切り替えを行う。接続情報の取得元は`.env.local`に固定される。[Vitest結合テスト設定](../../vitest.integration.config.mts)・[Drizzleテスト用設定](../../drizzle.test.config.ts)
 
 `koyori_test`が存在しない場合は一度だけ作成する。
 

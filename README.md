@@ -16,7 +16,9 @@ MVPを開発中です。認証（登録・メール認証・ログイン・ロ�
 
 STEP 1スキップとReadingRecordの制約には実PostgreSQLでの検証記録があります。書籍Serviceの単体テストは通信をモックしています。[PR #12](https://github.com/konyee11/koyori/pull/12)・[PR #22](https://github.com/konyee11/koyori/pull/22)・[PR #15](https://github.com/konyee11/koyori/pull/15)
 
-書籍検索のHTTP入口・画面、読書記録の登録フロー、手紙の推薦・受信、感想などは今後実装します。推薦元付きReadingRecordに必要な複合外部キー2本は[Issue #21](https://github.com/konyee11/koyori/issues/21)で追加し、実DBで検証します。主要フローのE2Eと本番相当環境の検証、一般公開判定も今後の工程です。[実装計画](docs/roadmap.md)
+VercelとNeonで保護付きPreview／Productionを構築し、Previewでビルド・認証・DB接続、Productionで認証・メール送信・環境分離を確認しました。一般公開はP15の品質判定とユーザーの最終承認後に行います。[運用手順](docs/development/operations.md)・[Issue #20](https://github.com/konyee11/koyori/issues/20)
+
+書籍検索のHTTP入口・画面、読書記録の登録フロー、手紙の推薦・受信、感想などは今後実装します。推薦元付きReadingRecordに必要な複合外部キー2本は[Issue #21](https://github.com/konyee11/koyori/issues/21)で追加し、実DBで検証します。主要フローのE2Eと残る本番相当環境の検証も今後の工程です。[実装計画](docs/roadmap.md)
 
 ## 技術スタック
 
@@ -25,7 +27,7 @@ STEP 1スキップとReadingRecordの制約には実PostgreSQLでの検証記録
 | Web・UI            | Next.js 16（App Router）、React 19、TypeScript、Tailwind CSS 4                                        | shadcn/ui、Motion                            |
 | DB・認証・外部連携 | PostgreSQL 18（ローカル）、Drizzle ORM／Kit、pg、Better Auth、Zod、Google Books API、Resend連携コード | Cloudflare R2／CDN、sharp                    |
 | 開発・品質         | pnpm、ESLint、Prettier、Vitest、GitHub Actions                                                        | Storybook、React Testing Library、Playwright |
-| 配備・監視         | Docker Compose（ローカルDB）                                                                          | Vercel、Neon、Sentry                         |
+| 配備・監視         | Docker Compose（ローカルDB）、Vercel、Neon                                                            | Sentry                                       |
 
 ## システム構成
 
@@ -96,7 +98,7 @@ pnpm dev
 ## 設計・開発資料
 
 - [設計資料の索引](docs/README.md)・[要件定義](docs/requirements.md)・[実装計画](docs/roadmap.md)
-- [開発ワークフロー](docs/development/workflow.md)・[テスト方針](docs/development/testing.md)・[AIエージェント向け指示](AGENTS.md)
+- [開発ワークフロー](docs/development/workflow.md)・[テスト方針](docs/development/testing.md)・[運用手順](docs/development/operations.md)・[AIエージェント向け指示](AGENTS.md)
 
 ## ライセンス
 
