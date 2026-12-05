@@ -1176,7 +1176,7 @@ WHERE r.user_id = stale.user_id;
 - **トランザクションプール**：NeonのPgBouncerはCOMMITでサーバー接続を再利用するため、**Tx内の行ロックと`SET LOCAL`だけを前提**とする。COMMIT後のセッション状態、`SET`、セッション単位アドバイザリロック、コネクション固定を利用した設計は禁止する。`SET LOCAL lock_timeout`等を使う場合は、同じTx内の設定として適用し、値は負荷・結合試験後に決める。
 - **接続数・待機**：Vercelのインスタンスごとに`pg.Pool`を再利用する。現行mainの`src/db/client.ts`は`max: 5`、`idleTimeoutMillis: 10_000`、`connectionTimeoutMillis: 5_000`。本番の最終値は未確定であり、複数インスタンス・Neon pooled URLの接続上限・タイムアウト・異常時の接続再取得を負荷試験で確認する。
 - **ローカルと本番の差**：Docker Compose PostgreSQLはNeon PgBouncerを通らないため、**本番Neonのプール経由でも別途ロック・コミット試験が必要**。開発環境の成功だけでVercel経由の成功と断定しない。
-- **マイグレーション**：Drizzle Kitでは本番ランタイム用pooled URLから独立した**管理者用の直接接続URLを使用する設計**（ADR-003。環境変数名は`DATABASE_DIRECT_URL`候補）。現行mainの`drizzle.config.ts`は`.env.local`の`DATABASE_URL`を使用しており、本番ランタイムとの接続・権限の分離は未実装／未検証。具体設定とTLS動作を導入時に検証する。DB接続用秘密情報はサーバー環境変数に置く。
+- **マイグレーション**：Drizzle Kitでは本番ランタイム用pooled URLから独立した**管理者用の直接接続URLを使用する設計**（ADR-003）。現行の`drizzle.cloud.config.ts`は対象環境別の`DATABASE_DIRECT_URL`を読み込み、資格情報から独立した許可ホスト設定で照合する。PR #48の検証記録では、Preview／Productionの管理用Directとアプリ用Pooledの接続先・ロールの分離、Neonの正常系のTLS、対象別の移行適用を確認した。実NeonのTLS異常系と実通信でのチャネルバインディングは未検証。ランタイム用の接続情報はサーバー側の環境変数に置く。設定・適用手順は[運用手順](../development/operations.md#5-dbマイグレーション)を参照する。[PR #48](https://github.com/konyee11/koyori/pull/48)
 - **退会のTx境界**：Better Auth標準`deleteUser`は使わず、Koyoriの単一TxでUser削除し、Account／Sessionなどの連鎖削除を実DBのFKで保証する。[09_アカウント退会](api/09-account-deletion.md)第17.17節を正本とし、FK制約、全行のロールバック、認証／再設定競合、全Session失効を実DBで検証する。
 
 **最低限の実DBゲート**：①NeonとDockerで`db.transaction()`と故意の例外でROLLBACK、②2接続以上で`FOR UPDATE`が待機・直列化すること、③退会試行6〜20並列で許可が5件以下、④User FKのCASCADEとセッション削除・画像削除の境界、⑤接続断とCOMMITの成否不明時の安全処理。**設計確定であって実装・動作確認ではない**。
