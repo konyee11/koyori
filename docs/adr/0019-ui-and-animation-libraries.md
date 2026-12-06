@@ -53,6 +53,8 @@ P03（#18・#19）で実環境のNext.js・React・Tailwindとの互換性、ビ
 
 **残る検証・後続工程**。Issue #19の最新CI、PR上の詳細レビュー、Vercelでの通知の生成・配信、Playwright E2E、アプリ全体のアクセシビリティ・Reduced Motion、全配布対象のライセンス網羅性は未確認。Storybook静的ビルドにはモジュールディレクティブ・チャンクサイズなどの警告が残る。正式なトークン・共通UIは[Issue #28](https://github.com/konyee11/koyori/issues/28)、AppShellなどは[Issue #29](https://github.com/konyee11/koyori/issues/29)で扱う。
 
+**PR #51のレビュー対応（2026-12-06）**。Buttonの押下時の移動・transitionとDialogの開閉アニメーションをTailwind CSSの `motion-safe:` で制御し、OSのReduced Motion設定を尊重する。通常設定・動き抑制設定での実ブラウザ検証9項目、UIテスト16件、型検査・Lintが成功した。修正後の最新CIとVercel Previewでの検証は未確認。
+
 ## 6. 参考資料
 
 - [shadcn/ui](https://ui.shadcn.com/)
