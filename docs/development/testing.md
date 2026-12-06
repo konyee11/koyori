@@ -4,29 +4,38 @@
 
 ## テストの責務と導入状況
 
-| 手段                        | 確認すること                                             | 現状                                                                                     |
-| --------------------------- | -------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
-| TypeScript                  | 型の整合性                                               | `pnpm typecheck`                                                                         |
-| ESLint・Prettier            | コード品質・書式                                         | `pnpm lint`、`pnpm format:check`                                                         |
-| Vitest単体                  | 業務ルール、入力検証、データ変換                         | `pnpm test`                                                                              |
-| 実PostgreSQL結合            | DB制約、行ロック、トランザクション、競合                 | `pnpm test:integration`。STEP 1スキップとReadingRecordのテストあり                       |
-| GitHub Actions              | 継続的な品質検証                                         | `main`へのPushとPRで型検査・Lint・フォーマット・単体・実DB結合テスト・秘密情報検査を実行 |
-| Storybook                   | UIの表示と通常・無効・処理中・エラー・空などの状態       | 導入予定                                                                                 |
-| React Testing Library       | 利用者の操作とUIの振る舞い                               | 導入予定                                                                                 |
-| Playwright                  | 実ブラウザ・サーバー・DBを通る主要E2Eフロー              | 導入予定                                                                                 |
-| Preview／Production相当環境 | 実外部サービス、アクセス保護、環境差、ビルド・監視・復旧 | [Issue #20](https://github.com/konyee11/koyori/issues/20)以降で整備・検証予定            |
+| 手段                           | 確認すること                                             | 現状                                                                                              |
+| ------------------------------ | -------------------------------------------------------- | ------------------------------------------------------------------------------------------------- |
+| TypeScript                     | 型の整合性                                               | `pnpm typecheck`                                                                                  |
+| ESLint・Prettier               | コード品質・書式                                         | `pnpm lint`、`pnpm format:check`                                                                  |
+| Vitest単体                     | 業務ルール、入力検証、データ変換                         | `pnpm test`（Node.js）                                                                            |
+| 実PostgreSQL結合               | DB制約、行ロック、トランザクション、競合                 | `pnpm test:integration`（Node.jsと専用の実PostgreSQL）。STEP 1スキップとReadingRecordのテストあり |
+| GitHub Actions                 | 継続的な品質検証                                         | `main`へのPushとPRで型検査・Lint・フォーマット・単体・UI・実DB結合テスト・秘密情報検査を実行      |
+| Storybook                      | アプリと独立した部品の表示・状態・手動操作               | `pnpm storybook`、`pnpm build-storybook`。代表Storiesは実DB・認証の秘密情報に依存しない           |
+| React Testing Library + Vitest | 利用者の操作とUIの振る舞いの回帰                         | `pnpm test:ui`（jsdom）。Button・Dialogを対象                                                     |
+| Playwright                     | 実ブラウザ・サーバー・DBを通る主要E2Eフロー              | 導入予定                                                                                          |
+| Preview／Production相当環境    | 実外部サービス、アクセス保護、環境差、ビルド・監視・復旧 | [Issue #20](https://github.com/konyee11/koyori/issues/20)以降で整備・検証予定                     |
 
-[CI](../../.github/workflows/ci.yml)の `quality` ジョブは、ロックファイルを固定して依存関係を導入し、既存の品質チェックとPostgreSQL 18の結合テストを実行する。ジョブごとに専用の `koyori_test` を用意し、一時的な接続設定を既存ガードに通したうえで、Drizzleのマイグレーションと結合テストを実行する。本番ビルド・主要E2Eは今後の拡張対象とする。
+[CI](../../.github/workflows/ci.yml)の `quality` ジョブは、ロックファイルを固定して依存関係を導入し、既存の品質チェック、`UI Test`ステップ（`pnpm test:ui`）、PostgreSQL 18の結合テストを実行する。ジョブごとに専用の `koyori_test` を用意し、一時的な接続設定を既存ガードに通したうえで、Drizzleのマイグレーションと結合テストを実行する。本番ビルド・主要E2Eは今後の拡張対象とする。
 
 secret-scan ジョブは、PR・Pushで追加されたコミットのパッチを、マージコミットの差分も含めてGitleaksに渡す。履歴と検査の完了を確認できない場合はジョブを失敗させ、検出内容はログやレポートに残さない。CIの権限は必要最小限とする。
+
+### 実行環境と配置
+
+- 単体は [vitest.config.mts](../../vitest.config.mts) で `src/**/*.test.ts` を実行する。
+- UIは [vitest.ui.config.mts](../../vitest.ui.config.mts) で `src/**/*.test.tsx` を実行する。[tests/ui/setup.ts](../../tests/ui/setup.ts) でjest-domのマッチャーを追加し、各テスト後に `cleanup` する。
+- 実DB結合は [vitest.integration.config.mts](../../vitest.integration.config.mts) で `tests/integration/**/*.test.ts` を実行する。
+- Storybookは `src/**/*.stories.tsx` を読み、アプリと同じ [globals.css](../../src/app/globals.css) で部品の表示・状態を確認する。UIテストは操作の回帰を検知する。実ブラウザ・サーバー・DBを通る操作は導入予定のPlaywright E2Eで検証する。
 
 ### 依存関係の更新・監査
 
 [Dependabot](../../.github/dependabot.yml)でnpm依存関係とGitHub Actionsのバージョン更新を週次で確認する。現行のpnpm 12が出力する2文書形式のロックファイルでは、バージョン更新は利用できる一方、依存グラフに基づくアラートとセキュリティ更新には制約がある。必要に応じ、ローカルで `pnpm audit` を併用する。[GitHubのpnpm対応範囲](https://docs.github.com/en/code-security/reference/supply-chain-security/supported-ecosystems-and-repositories#pnpm)
 
+[pnpm-workspace.yaml](../../pnpm-workspace.yaml) の `minimumReleaseAge: 1440` と `minimumReleaseAgeStrict: true` で公開後24時間未満の版を制限し、既存の `allowBuilds` を維持する。Issue #19の依存変更に `overrides` や脆弱性の監査除外は含まれない。Issue #19のユーザー共有監査では `pnpm audit` にModerate 1件が残り、`pnpm audit --prod` では既知の脆弱性の検出はなかった。対象の `esbuild 0.18.20` にはBetter Authに関連する依存経路もあるため、本番での影響はこの監査結果だけでは判定できない。残存リスクは[Issue #50](https://github.com/konyee11/koyori/issues/50)で管理する。
+
 ## テスト規約
 
-- 単体テスト（`*.test.ts`）は`src/`で対象コードの近くに置く。結合テストは`tests/integration/`に置く。E2Eは`tests/e2e/`、UI Storiesは`*.stories.tsx`で導入する予定。
+- 単体・UIテストとStoriesは対象コードの近くに置く。E2Eは`tests/e2e/`に配置する予定。
 - 正常系・異常系・境界値・認証認可・競合から、失敗した場合の影響が大きいケースを優先する。テストケースの説明は日本語、識別子は英語とする。
 - 正式仕様に基づいてテストの期待値を決める。AIが失敗を隠すためにテストを削除・スキップしたり、期待値を無断で変更したりすることを禁止する。
 - 重要な業務ロジックではテスト先行を活用し、不具合修正では再現テストを優先する。全機能への厳格なTDDは求めない。
