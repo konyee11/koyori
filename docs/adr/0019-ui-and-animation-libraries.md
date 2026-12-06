@@ -34,11 +34,28 @@ LPではKoyoriの世界観・サービスの魅力を印象的に伝え、アプ
 
 外部部品の取り込みは実装速度を高める一方、アプリ側でのソース保守、依存更新、ライセンス確認、デザイン調整が必要になる。共通基盤に寄せ、必要なものだけ採用することで負担を抑える。
 
-P03（#18・#19）で実環境のNext.js・React・Tailwindとの互換性、ビルド・CI、代表部品の両テーマ・レスポンシブ・Reduced Motion・キーボード・フォーカス・状態表示・表示性能を確認する。ページ遷移演出を採用する場合は通信待ち、連続操作、戻る／進む、認証遷移等を検証し、演出なしでも操作が成立するようにする。実装・実環境検証・個別部品のライセンス確認は未実施。
+P03（#18・#19）で実環境のNext.js・React・Tailwindとの互換性、ビルド・CI、代表部品の両テーマ・レスポンシブ・Reduced Motion・キーボード・フォーカス・状態表示・表示性能を確認する。ページ遷移演出を採用する場合は通信待ち、連続操作、戻る／進む、認証遷移等を検証し、演出なしでも操作が成立するようにする。Issue #19で確認した範囲は第5節に記録する。
 
 **Issue #18の追記**。ページ遷移の方針は [画面設計](../design/ui.md)のOrganic Flowを採用する。Motion・CSSと部品選定の採用方針は維持する。大きな演出は1遷移あたり原則1つとし、読込・サーバー処理を待たせず、成功確認後だけ成功演出を表示する。暫定トークンは代表画面で調整し、初回表示・再読込時の抑制、Reduced Motion、連続操作、古い応答、フォーカス、通信失敗を検証する。
 
-## 5. 参考資料
+## 5. Issue #19の導入・検証記録
+
+| 領域      | 採用結果（ロックファイルの解決版）                                                                                                                                                                    |
+| --------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| UI        | shadcn 4.24.0（`base-nova`）、Base UI 1.9.0、Lucide React 1.87.0、class-variance-authority 0.7.1、cn 0.5.2、tw-animate-css 1.4.0。Button・DialogのプリミティブはBase UIに統一し、Radix UIの混在はない |
+| Storybook | Storybook・@storybook/nextjs-vite 11.0.2、Vite 8.4.1、@tailwindcss/vite 4.3.3。アプリとCSSを共有し、Button・Dialog・Motionの代表StoriesをCSF4で記述                                                   |
+| Motion    | motion・framer-motion・motion-dom 15.0.1、motion-utils 15.0.0。代表例で `AnimatePresence`、`MotionConfig`、`useReducedMotion` を使い、表示・非表示を検証                                              |
+| UIテスト  | Vitest 5.1.1、React Testing Library 16.3.3、DOM Testing Library 10.4.2、user-event 14.6.14、jest-dom 8.0.0、jsdom 31.0.1。実行環境とCIの構成は[テスト方針](../development/testing.md)を参照           |
+
+**ユーザー共有のローカル検証結果**。現行Next.js・React・Tailwindの構成で、型検査・Lint・書式チェック、単体262件、UI16件（Button 6件・Dialog 10件）、実PostgreSQL結合14件、Next.js本番ビルド、Storybook静的ビルドが成功した。Storybookの開発・静的配信で代表部品のキーボード、フォーカス、両テーマ、モバイル表示、Reduced Motionを確認した。固定インストールは成功し、前後のロックファイルのSHA-256は一致した。
+
+**ライセンス**。[第三者ライセンス表示](../../THIRD_PARTY_NOTICES.md)に、shadcn/ui由来コードの出典・著作権・ライセンス、LucideのISCとFeather由来のMITなどを保持する。`pnpm build`でコピーする公開用通知は、ローカル本番モードの`/third-party-notices.txt`でHTTP 200・`text/plain`・原本との完全一致を確認したとの報告がある。アプリ内の閲覧導線はIssue #28で整備する。
+
+**残る検証・後続工程**。Issue #19の最新CI、PR上の詳細レビュー、Vercelでの通知の生成・配信、Playwright E2E、アプリ全体のアクセシビリティ・Reduced Motion、全配布対象のライセンス網羅性は未確認。Storybook静的ビルドにはモジュールディレクティブ・チャンクサイズなどの警告が残る。正式なトークン・共通UIは[Issue #28](https://github.com/konyee11/koyori/issues/28)、AppShellなどは[Issue #29](https://github.com/konyee11/koyori/issues/29)で扱う。
+
+**PR #51のレビュー対応（2026-12-06）**。Buttonの押下時の移動・transitionとDialogの開閉アニメーションをTailwind CSSの `motion-safe:` で制御し、OSのReduced Motion設定を尊重する。通常設定・動き抑制設定での実ブラウザ検証9項目、UIテスト16件、型検査・Lintが成功した。修正後の最新CIとVercel Previewでの検証は未確認。
+
+## 6. 参考資料
 
 - [shadcn/ui](https://ui.shadcn.com/)
 - [Base UI](https://base-ui.com/)

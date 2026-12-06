@@ -20,6 +20,9 @@
 # production
 /build
 
+# storybook
+/storybook-static/
+
 # misc
 .DS_Store
 *.pem
@@ -43,3 +46,6 @@ next-env.d.ts
 
 # WebStorm local settings
 .idea/
+
+# Generated third-party notices
+/public/third-party-notices.txt

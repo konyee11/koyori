@@ -69,6 +69,9 @@ jobs:
             - name: Test
               run: pnpm test
 
+            - name: UI Test
+              run: pnpm test:ui
+
             - name: Migrate and test PostgreSQL
               shell: bash
               run: |

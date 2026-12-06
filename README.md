@@ -18,16 +18,18 @@ STEP 1スキップとReadingRecordの制約には実PostgreSQLでの検証記録
 
 VercelとNeonで保護付きPreview／Productionを構築し、Previewでビルド・認証・DB接続、Productionで認証・メール送信・環境分離を確認しました。一般公開はP15の品質判定とユーザーの最終承認後に行います。[運用手順](docs/development/operations.md)・[Issue #20](https://github.com/konyee11/koyori/issues/20)
 
+Issue #19でshadcn/ui（Base UI）・Motion・Storybook・UIテストを導入しました。Button・DialogとMotionの代表例をアプリから独立して確認できます。正式なトークンと共通UIは[Issue #28](https://github.com/konyee11/koyori/issues/28)、AppShellなどは[Issue #29](https://github.com/konyee11/koyori/issues/29)で整備します。
+
 書籍検索のHTTP入口・画面、読書記録の登録フロー、手紙の推薦・受信、感想などは今後実装します。推薦元付きReadingRecordに必要な複合外部キー2本は[Issue #21](https://github.com/konyee11/koyori/issues/21)で追加し、実DBで検証します。主要フローのE2Eと残る本番相当環境の検証も今後の工程です。[実装計画](docs/roadmap.md)
 
 ## 技術スタック
 
-| 領域               | 導入済み                                                                                              | 導入予定                                     |
-| ------------------ | ----------------------------------------------------------------------------------------------------- | -------------------------------------------- |
-| Web・UI            | Next.js 16（App Router）、React 19、TypeScript、Tailwind CSS 4                                        | shadcn/ui、Motion                            |
-| DB・認証・外部連携 | PostgreSQL 18（ローカル）、Drizzle ORM／Kit、pg、Better Auth、Zod、Google Books API、Resend連携コード | Cloudflare R2／CDN、sharp                    |
-| 開発・品質         | pnpm、ESLint、Prettier、Vitest、GitHub Actions                                                        | Storybook、React Testing Library、Playwright |
-| 配備・監視         | Docker Compose（ローカルDB）、Vercel、Neon                                                            | Sentry                                       |
+| 領域               | 導入済み                                                                                              | 導入予定                  |
+| ------------------ | ----------------------------------------------------------------------------------------------------- | ------------------------- |
+| Web・UI            | Next.js 16（App Router）、React 19、TypeScript、Tailwind CSS 4、shadcn/ui（Base UI）、Motion          |                           |
+| DB・認証・外部連携 | PostgreSQL 18（ローカル）、Drizzle ORM／Kit、pg、Better Auth、Zod、Google Books API、Resend連携コード | Cloudflare R2／CDN、sharp |
+| 開発・品質         | pnpm、ESLint、Prettier、Vitest、Storybook、React Testing Library、GitHub Actions                      | Playwright                |
+| 配備・監視         | Docker Compose（ローカルDB）、Vercel、Neon                                                            | Sentry                    |
 
 ## システム構成
 
@@ -43,7 +45,7 @@ Next.jsの単一アプリに画面・サーバー処理・機能別のServiceを
 
 ## テスト・品質保証
 
-`main`へのPushとPRで、GitHub Actionsが型検査・Lint・フォーマット・単体テスト、専用PostgreSQL 18での結合テスト、Git履歴の秘密情報検査を実行します。一般公開は実DB・E2E・本番相当環境などの証拠を確認して判定します。[テスト方針と実行手順](docs/development/testing.md)・[公開品質ゲート](https://github.com/konyee11/koyori/issues/10)
+`main`へのPushとPRで、GitHub Actionsが型検査・Lint・フォーマット・単体テスト・UIテスト、専用PostgreSQL 18での結合テスト、Git履歴の秘密情報検査を実行します。一般公開は実DB・E2E・本番相当環境などの証拠を確認して判定します。[テスト方針と実行手順](docs/development/testing.md)・[公開品質ゲート](https://github.com/konyee11/koyori/issues/10)
 
 ## ローカル開発
 
@@ -87,7 +89,11 @@ pnpm exec drizzle-kit migrate
 pnpm dev
 ```
 
-ブラウザで[ローカル開発サーバー](http://localhost:3000)を開きます。変更後は`pnpm typecheck`、`pnpm lint`、`pnpm format:check`、`pnpm test`で確認できます。
+ブラウザで[ローカル開発サーバー](http://localhost:3000)を開きます。変更後は`pnpm typecheck`、`pnpm lint`、`pnpm format:check`、`pnpm test`、`pnpm test:ui`で確認できます。
+
+### Storybook
+
+`pnpm storybook`で起動し、[ローカルのStorybook](http://localhost:6006)で代表部品を確認できます。`pnpm build-storybook`で静的ファイルを生成します。代表Storiesは実DBや認証の秘密情報に依存しません。
 
 ### WebStormでのランタイム設定
 
@@ -104,4 +110,4 @@ pnpm dev
 
 Koyoriの独自部分の著作権は著作権者に帰属し、すべての権利を留保します。本リポジトリを通じた一般的な再利用許諾は付与しません。第三者のライブラリ・素材にはそれぞれのライセンスが適用されます。
 
-テンプレート由来のコード・素材の出典とライセンスは[第三者ライセンス表示](THIRD_PARTY_NOTICES.md)に記載しています。
+テンプレート由来のコード・素材、UIライブラリと取り込みコードの出典・通知は[第三者ライセンス表示](THIRD_PARTY_NOTICES.md)に記載しています。`pnpm build`は原本をGit管理対象外の`public/third-party-notices.txt`にコピーしてからNext.jsをビルドします。生成した通知は`/third-party-notices.txt`で静的配信されます。

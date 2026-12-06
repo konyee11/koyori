@@ -29,33 +29,33 @@
 
 ### 2.1 採用技術と責務
 
-| 領域                  | 技術・方針                                          | 主な採用理由・責務                               | 留意点                                            |
-| --------------------- | --------------------------------------------------- | ------------------------------------------------ | ------------------------------------------------- |
-| 全体構成              | Next.js単体のモジュラーモノリス                     | 単一アプリ内で機能ごとに責務を分離する           | 独立API・マイクロサービスをMVPに追加しない        |
-| Webアプリ             | Next.js App Router / React / TypeScript             | 画面・サーバー処理を一貫して型付きで開発する     | Server/Clientの境界を守る                         |
-| サーバー入口          | Server Actions / Route Handlers                     | 画面からの更新とHTTP入口を用途別に実装する       | どちらも認証・認可・入力検証の対象                |
-| 入力検証              | Zod                                                 | 実行時の外部入力検証と型の連携                   | TypeScriptの型だけで入力を信用しない              |
-| UI                    | Tailwind CSS / shadcn/ui                            | レスポンシブ対応、必要な共通部品を選択して実装   | 部品の保守はアプリ側で行う                        |
-| アニメーション        | Motion（採用方針確定・導入未実施）                  | 共通UIとLP、独自の手紙演出で基盤を共有           | 実環境の互換性・負荷・アクセシビリティはP03で検証 |
-| DB                    | PostgreSQL                                          | FK・UNIQUE・CHECK・Tx・行ロックで整合性を支える  | 具体的な競合対策を実DBで検証する                  |
-| ORM・マイグレーション | Drizzle ORM / Drizzle Kit                           | 型付きのSQLに近い操作とスキーマ管理              | 複雑なSQL・制約をORMに任せきりにしない            |
-| DB接続                | node-postgres（`pg`） / `drizzle-orm/node-postgres` | 本番NeonとローカルPostgreSQLでコードを共通化する | Node.js Runtime、Pool・接続上限を実機検証         |
-| 認証                  | Better Auth 1.7.28 / Drizzle Adapter 1.7.28         | メール認証・再設定・セッションを標準機能で扱う   | 完全固定、認可・退会は別途保証                    |
-| 書誌                  | Google Books API v1                                 | 検索・表示用の書誌取得元を統一する               | 利用条件・欠損・外部障害への対応                  |
-| メール                | Resend                                              | 認証・再設定メールの送信                         | ドメイン認証・送信失敗時の扱い                    |
-| 画像変換              | sharp                                               | サーバー側で入力検査・静止WebP変換を行う         | 固定版・Vercel実機での検証が必要                  |
-| 画像保存・配信        | Cloudflare R2 / Cloudflare CDN                      | S3互換ストレージと直接画像配信                   | 公開範囲・DBとの整合性・削除後処理                |
-| アプリ配備            | Vercel                                              | Next.jsとの統合・Git連携・Preview                | 利用枠、アクセス制限、環境分離                    |
-| 本番DB                | Neon PostgreSQL                                     | マネージドPostgreSQLとプール接続                 | Txプーリングの制約・接続数・直接接続を検証        |
-| エラー監視            | Sentry                                              | 公開前に例外監視を導入する                       | 機密情報・本文を送信しない                        |
-| ログ                  | Vercel標準ログ                                      | サーバー実行状況を調査する                       | 保持期間・利用枠                                  |
-| CI/CD                 | GitHub Actions / Vercel Git連携                     | PR品質ゲート・検証環境への配備                   | CI成功と一般公開可能を区別                        |
-| テスト                | Vitest / React Testing Library / Playwright         | 単体・UI・E2Eと実PostgreSQL結合テスト            | 重要な業務処理を優先                              |
-| 開発支援              | pnpm / ESLint / Prettier                            | 依存管理・静的検査・書式統一                     | ロックファイル、CIとローカルの整合性              |
-| ローカル環境          | Mac上のNext.js / Docker Compose PostgreSQL          | アプリの開発体験とDBの再現性                     | 本番・検証・開発の秘密情報とデータを分離          |
-| ドメイン              | 独自ドメイン                                        | 継続的に利用できる公開URL                        | 名称・DNS・取得先は未決定                         |
+| 領域                  | 技術・方針                                          | 主な採用理由・責務                               | 留意点                                     |
+| --------------------- | --------------------------------------------------- | ------------------------------------------------ | ------------------------------------------ |
+| 全体構成              | Next.js単体のモジュラーモノリス                     | 単一アプリ内で機能ごとに責務を分離する           | 独立API・マイクロサービスをMVPに追加しない |
+| Webアプリ             | Next.js App Router / React / TypeScript             | 画面・サーバー処理を一貫して型付きで開発する     | Server/Clientの境界を守る                  |
+| サーバー入口          | Server Actions / Route Handlers                     | 画面からの更新とHTTP入口を用途別に実装する       | どちらも認証・認可・入力検証の対象         |
+| 入力検証              | Zod                                                 | 実行時の外部入力検証と型の連携                   | TypeScriptの型だけで入力を信用しない       |
+| UI                    | Tailwind CSS / shadcn/ui（Base UI）                 | レスポンシブ対応、必要な共通部品を選択して実装   | Issue #19でButton・Dialogを導入            |
+| アニメーション        | Motion                                              | 共通UIとLP、独自の手紙演出で基盤を共有           | 代表例でReduced Motionを確認               |
+| DB                    | PostgreSQL                                          | FK・UNIQUE・CHECK・Tx・行ロックで整合性を支える  | 具体的な競合対策を実DBで検証する           |
+| ORM・マイグレーション | Drizzle ORM / Drizzle Kit                           | 型付きのSQLに近い操作とスキーマ管理              | 複雑なSQL・制約をORMに任せきりにしない     |
+| DB接続                | node-postgres（`pg`） / `drizzle-orm/node-postgres` | 本番NeonとローカルPostgreSQLでコードを共通化する | Node.js Runtime、Pool・接続上限を実機検証  |
+| 認証                  | Better Auth 1.7.28 / Drizzle Adapter 1.7.28         | メール認証・再設定・セッションを標準機能で扱う   | 完全固定、認可・退会は別途保証             |
+| 書誌                  | Google Books API v1                                 | 検索・表示用の書誌取得元を統一する               | 利用条件・欠損・外部障害への対応           |
+| メール                | Resend                                              | 認証・再設定メールの送信                         | ドメイン認証・送信失敗時の扱い             |
+| 画像変換              | sharp                                               | サーバー側で入力検査・静止WebP変換を行う         | 固定版・Vercel実機での検証が必要           |
+| 画像保存・配信        | Cloudflare R2 / Cloudflare CDN                      | S3互換ストレージと直接画像配信                   | 公開範囲・DBとの整合性・削除後処理         |
+| アプリ配備            | Vercel                                              | Next.jsとの統合・Git連携・Preview                | 利用枠、アクセス制限、環境分離             |
+| 本番DB                | Neon PostgreSQL                                     | マネージドPostgreSQLとプール接続                 | Txプーリングの制約・接続数・直接接続を検証 |
+| エラー監視            | Sentry                                              | 公開前に例外監視を導入する                       | 機密情報・本文を送信しない                 |
+| ログ                  | Vercel標準ログ                                      | サーバー実行状況を調査する                       | 保持期間・利用枠                           |
+| CI/CD                 | GitHub Actions / Vercel Git連携                     | PR品質ゲート・検証環境への配備                   | CI成功と一般公開可能を区別                 |
+| テスト                | Vitest / React Testing Library / Playwright（予定） | 単体・UI・E2Eと実PostgreSQL結合テスト            | 実行環境と範囲は第12.3節を参照             |
+| 開発支援              | pnpm / ESLint / Prettier                            | 依存管理・静的検査・書式統一                     | ロックファイル、CIとローカルの整合性       |
+| ローカル環境          | Mac上のNext.js / Docker Compose PostgreSQL          | アプリの開発体験とDBの再現性                     | 本番・検証・開発の秘密情報とデータを分離   |
+| ドメイン              | 独自ドメイン                                        | 継続的に利用できる公開URL                        | 名称・DNS・取得先は未決定                  |
 
-重要な設計判断：[001_アーキテクチャの選定](../adr/0001-architecture.md)・[002_認証基盤の選定](../adr/0002-authentication-platform.md)・[003_データベース接続方式](../adr/0003-database-connections.md)・[004_書誌情報の管理方式](../adr/0004-book-metadata.md)。その他の過去の比較は付録の旧版を参照する。Storybookは共通UIの実装開始時に導入する予定（実装計画と整合させる）。Figma・FigJamは設計ツールであり、アプリの実行時依存関係ではない。
+重要な設計判断：[001_アーキテクチャの選定](../adr/0001-architecture.md)・[002_認証基盤の選定](../adr/0002-authentication-platform.md)・[003_データベース接続方式](../adr/0003-database-connections.md)・[004_書誌情報の管理方式](../adr/0004-book-metadata.md)。その他の過去の比較は付録の旧版を参照する。StorybookはIssue #19で導入し、代表部品をアプリから独立して確認する。Figma・FigJamは設計ツールであり、アプリの実行時依存関係ではない。
 
 現行のReactとReact DOMはともに19.3.1に固定する（[Issue #38](https://github.com/konyee11/koyori/issues/38)）。Next.jsは16.4.6を継続する。
 
@@ -615,16 +615,18 @@ Content-Type: image/webp
 
 - **共通ヘッダー**：ライト／ダーク切り替えボタンを通知ベルの左に配置する。ライト時は月、ダーク時は太陽アイコン。クリック時にアプリ全体のテーマを更新する。ログイン・新規登録を含む公開画面でもテーマを適用する。
 - **テーマの保持**：初回は`prefers-color-scheme`に従い、明示的なユーザー選択後は`localStorage`に保存した`light`／`dark`を優先する。OS追従を再選択する専用UIはMVPでは設けない。DBにテーマ設定カラムを設けず、別端末同期は行わない。
-- **画面描画**：初期テーマ判定による明暗のちらつきを避けるため、初期描画前のクラス適用等を検討する。Tailwindのdark variantとUIの意味別CSS変数で文字・背景・境界・危険色を管理し、便箋モーダルも両テーマで可読性を保つ。`prefers-reduced-motion`を尊重する。具体的な導入ライブラリは未確定。
+- **画面描画**：初期テーマ判定による明暗のちらつきを避けるため、初期描画前のクラス適用等を検討する。Tailwindのdark variantとUIの意味別CSS変数で文字・背景・境界・危険色を管理し、便箋モーダルも両テーマで可読性を保つ。`prefers-reduced-motion`を尊重する。正式なテーマとトークンはIssue #28で整備する。
 - **公開と表示文言の分離**：手紙のユーザー向け操作は「手紙を送る」「手紙を送りました」とする。一方、業務処理名は引き続き`publish`（公開）とし、公開成功後にランダム配信候補となるだけで、直ちに特定ユーザーへ届いたことを意味しない。
 
-**共通UIの実装方針**：PC／スマートフォンに対応し、色・余白・書体・共通部品の意味を揃える。キーボード操作、フォーカス、タッチ操作、ラベル、十分なコントラスト、処理中・空状態・入力エラー・通信失敗を考慮する。Figma／FigJamでUX・画面を整理し、共通UI実装時にshadcn/ui・Storybookを導入する予定。Storiesは実DB・秘密情報に依存せず、主要部品の状態を確認する。具体的なデザインシステム・追加UIライブラリはUI設計と実装計画で決める。
+**共通UIの実装方針**：PC／スマートフォンに対応し、色・余白・書体・共通部品の意味を揃える。キーボード操作、フォーカス、タッチ操作、ラベル、十分なコントラスト、処理中・空状態・入力エラー・通信失敗を考慮する。Figma／FigJamでUX・画面を整理し、Issue #19で導入したshadcn/ui・Storybookを利用する。Storiesは実DB・秘密情報に依存せず、主要部品の状態を確認する。具体的なデザインシステム・追加UIライブラリはUI設計と実装計画で決める。
 
-**外部UI部品・アニメーションの採用方針（2026-11-26最終確定、ADR-019）**：選定理由・代替案・検証条件は[019_UI・アニメーションライブラリの選定](../adr/0019-ui-and-animation-libraries.md)を参照。Motion（公開npmパッケージ `motion`）を共通アニメーション基盤とする。shadcn/uiを土台に、適切で高品質な外部コンポーネントを積極的に選択・調整する。単純な演出でも外部部品の利用を妨げず、CSS自作を優先する制約は設けない。CSS/Tailwindは外観調整や簡潔な実装に活用し、封筒・便箋・推薦連鎖等の独自体験は必要に応じMotion・SVG・CSSで実装する。Motion以外の追加アニメーションエンジンは原則不要。共通UIの追加候補はEased UIのMIT対象無料部品を第一候補とし、Motion Primitives等も部品単位で比較できる。LPはMotion Primitives・Magic UIのMIT対象公開部品を優先候補とする。Animate UI・React Bits・Aceternity UIは追加の再配布制限または独自条件があるため採用候補から除外する（2026-11-26、ライセンス方針改訂）。UIプリミティブはBase UIを第一候補とし、P03で必要部品・互換性・操作を確認して原則一系統に統一する。問題があればRadix UI等への切替を検討し、複数系統の混在は理由がある場合に限定する。追加ライブラリの実導入は未確定。部品単位で品質・依存関係・ライセンス・保守コストを確認し、同じ用途の部品を重複導入しない。採用する部品はKoyoriの共通コンポーネントとして管理し、各画面から共通部品を利用する。ソース取り込み済み部品はそのまま共通部品とし、不要なラッパーは追加しない。色・書体・余白・角丸・影・動きの速度／緩急／弾力の最小限のトークンを共有する。外部部品は全件自動置換せず個別に差分・既存CSS・操作を確認して採用する。ソース公開を妨げにくいMIT等の寛容なライセンスを優先し、追加の利用・再配布制限がある候補は原則除外する。無料とOSSを混同せず、各部品・依存・画像等の実バージョンのライセンス原文、著作権表示・必要な通知を確認・保持する。有料Pro部品はMVPでは採用しない。Eased UIは公開リポジトリ上のMIT対象部品のみとし、部品の成熟度・互換性・CSSへの影響も検証する。演出の速度・緩急を必要範囲で統一し、Reduced Motion・フォーカス・キーボード・タッチ・両テーマ・表示性能をStorybookと実画面で検証する。Server Componentを維持できる箇所は維持し、演出と認証認可・業務処理・成功判定を分離する。Motionの公式導入ガイド（https://motion.dev/docs/react-installation）はApp RouterとReact 18.2以上を対象とするが、現行環境でのビルド・実動作・依存バージョンは未検証。採用時に検証し、結果を記録する。
+**外部UI部品・アニメーションの採用方針（2026-11-26最終確定、ADR-019）**：選定理由・代替案・検証条件は[019_UI・アニメーションライブラリの選定](../adr/0019-ui-and-animation-libraries.md)を参照。Motion（公開npmパッケージ `motion`）を共通アニメーション基盤とする。shadcn/uiを土台に、適切で高品質な外部コンポーネントを積極的に選択・調整する。単純な演出でも外部部品の利用を妨げず、CSS自作を優先する制約は設けない。CSS/Tailwindは外観調整や簡潔な実装に活用し、封筒・便箋・推薦連鎖等の独自体験は必要に応じMotion・SVG・CSSで実装する。Motion以外の追加アニメーションエンジンは原則不要。共通UIの追加候補はEased UIのMIT対象無料部品を第一候補とし、Motion Primitives等も部品単位で比較できる。LPはMotion Primitives・Magic UIのMIT対象公開部品を優先候補とする。Animate UI・React Bits・Aceternity UIは追加の再配布制限または独自条件があるため採用候補から除外する（2026-11-26、ライセンス方針改訂）。Issue #19では代表部品の互換性と操作を確認し、Button・DialogのプリミティブをBase UIに統一した。問題があればRadix UI等への切替を検討し、複数系統の混在は理由がある場合に限定する。追加の外部部品は必要に応じて選定する。部品単位で品質・依存関係・ライセンス・保守コストを確認し、同じ用途の部品を重複導入しない。採用する部品はKoyoriの共通コンポーネントとして管理し、各画面から共通部品を利用する。ソース取り込み済み部品はそのまま共通部品とし、不要なラッパーは追加しない。色・書体・余白・角丸・影・動きの速度／緩急／弾力の最小限のトークンを共有する。外部部品は全件自動置換せず個別に差分・既存CSS・操作を確認して採用する。ソース公開を妨げにくいMIT等の寛容なライセンスを優先し、追加の利用・再配布制限がある候補は原則除外する。無料とOSSを混同せず、各部品・依存・画像等の実バージョンのライセンス原文、著作権表示・必要な通知を確認・保持する。有料Pro部品はMVPでは採用しない。Eased UIは公開リポジトリ上のMIT対象部品のみとし、部品の成熟度・互換性・CSSへの影響も検証する。演出の速度・緩急を必要範囲で統一し、Reduced Motion・フォーカス・キーボード・タッチ・両テーマ・表示性能をStorybookと実画面で検証する。Server Componentを維持できる箇所は維持し、演出と認証認可・業務処理・成功判定を分離する。Motionは現行環境で代表例の動作とビルドを確認した。採用バージョンと検証範囲はADR-019を参照。
 
 参考（2026-11-26確認）：[shadcn/uiのBase UI標準化](https://ui.shadcn.com/docs/changelog/2026-07-base-ui-default)、[Eased UI公開リポジトリ・ライセンス](https://github.com/easedui/ui)、[Motion Primitives公開リポジトリ](https://github.com/ibelick/motion-primitives)、[Magic UI MITライセンス](https://github.com/magicuidesign/magicui/blob/main/LICENSE.md)、除外根拠：[Animate UI](https://github.com/imskyleen/animate-ui/blob/main/LICENSE.md)・[React Bits](https://github.com/DavidHDev/react-bits/blob/main/LICENSE.md)・[Aceternity UI](https://ui.aceternity.com/licence)、[Motionのアクセシビリティ](https://motion.dev/docs/react-accessibility)。
 
 **実装照合（2026-11-24）**：現行`src/app/globals.css`はOSのprefers-color-schemeによる配色のみで、手動切り替え・localStorage保持は未実装。`src/app/layout.tsx`は初期テンプレートのlang="en"、Create Next Appのメタ情報を残している。日本語UIに対応する文書言語・メタ情報へ共通UI工程で更新する。shadcn/ui・Storybookは未導入。Figma上の設計・Storybookの部品表示は業務機能やE2Eの完成とは別に扱う。
+
+**Issue #19の実装照合**。shadcn/uiの基盤CSSはアプリとStorybookで共用する。アプリ全体の手動テーマ切り替えと選択の保持は後続工程。ルートレイアウトには `lang="en"` と初期メタ情報が残っている。
 
 画面ごとの操作や文言は[04_画面設計](ui.md)を正本とする。
 
@@ -736,7 +738,11 @@ AppShell・FocusLayout・AuthLayoutと履歴管理は[画面設計](ui.md)第1�
 
 **UX再設計の追加検証（未実施）**。認可済みDTOとRSCの本文非露出、本人・進捗・退会例外、Blockの方向別条件と通知3状態、両コミット順・退会・FK・ロック失敗、取得状態と画面遷移を機能別契約に沿って検証する。
 
-### 12.3 現行テスト基盤と証拠（2026-11-24）
+### 12.3 テスト基盤と検証記録
+
+**Issue #19の構成**。単体テストはNode.js、UIテストは専用設定のjsdomとReact Testing Library、DB結合テストはNode.jsと専用の実PostgreSQLで実行する。コマンドと配置は[テスト方針](../development/testing.md)を参照。Storybookで部品の表示・操作を独立して確認する。PlaywrightによるE2Eは後続工程。検証範囲は[ADR-019](../adr/0019-ui-and-animation-libraries.md)に記録する。
+
+**2026-11-24の監査記録**
 
 | 項目           | 現状                                                                                                                                                                                                                                                                                                                      |
 | -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -757,14 +763,14 @@ AppShell・FocusLayout・AuthLayoutと履歴管理は[画面設計](ui.md)第1�
 
 Issue別ブランチ → 実装・ローカル検証 → PR → CI・差分レビュー → Preview確認（導入後） → 原則ユーザーがマージ → 保護されたProductionへ反映する。重要処理のPRではコードに対応する図とテスト結果・未検証事項を記録する。
 
-| 項目             | 方針・現状                                                                                                                                                                                                                                                                        |
-| ---------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| pnpm             | ローカルのmiseとCIのpnpm/action-setupは[package.json](../../package.json)の `packageManager` を参照。CIは `frozen-lockfile` で依存解決                                                                                                                                            |
-| Node.js          | ローカルとCIは[mise.toml](../../mise.toml)の26.13.1を参照。Vercelの指定と実環境確認は[Issue #20](https://github.com/konyee11/koyori/issues/20)で扱う                                                                                                                              |
-| 現行CI           | `main` へのPushとPRで型検査・Lint・フォーマット・単体テスト、PostgreSQL 18結合テスト、Gitleaksによる秘密情報検査を実行。checkoutは `persist-credentials: false`、権限は `contents: read`。[CI定義](../../.github/workflows/ci.yml)・[テスト方針](../development/testing.md)を参照 |
-| 追加検証         | E2E・本番ビルドのCI導入は後続工程。変更に必要な実DB・E2E・本番相当の検証は、実施範囲と証拠を記録する                                                                                                                                                                              |
-| README・環境変数 | [README](../../README.md)にmise・WebStormの設定とローカル開発手順を記載。`.env.example` にResend用の空の設定例を用意                                                                                                                                                              |
-| 共通UI           | Figma／FigJamで設計し、共通UI実装でshadcn/ui・Storybookを導入予定。実装順は[06_実装計画](../roadmap.md)と整合させる                                                                                                                                                               |
+| 項目             | 方針・現状                                                                                                                                                                                                                                                                  |
+| ---------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| pnpm             | ローカルのmiseとCIのpnpm/action-setupは[package.json](../../package.json)の `packageManager` を参照。CIは `frozen-lockfile` で依存解決                                                                                                                                      |
+| Node.js          | ローカルとCIは[mise.toml](../../mise.toml)の26.13.1を参照。Vercelの指定と実環境確認は[Issue #20](https://github.com/konyee11/koyori/issues/20)で扱う                                                                                                                        |
+| 現行CI           | `main` へのPushとPRで型検査・Lint・フォーマット・単体・UI・PostgreSQL 18結合テスト、Gitleaksの秘密情報検査を実行。checkoutは `persist-credentials: false`、権限は `contents: read`。[CI定義](../../.github/workflows/ci.yml)・[テスト方針](../development/testing.md)を参照 |
+| 追加検証         | E2E・本番ビルドのCI導入は後続工程。変更に必要な実DB・E2E・本番相当の検証は、実施範囲と証拠を記録する                                                                                                                                                                        |
+| README・環境変数 | [README](../../README.md)にmise・WebStormの設定とローカル開発手順を記載。`.env.example` にResend用の空の設定例を用意                                                                                                                                                        |
+| 共通UI           | Figma／FigJamで設計し、shadcn/ui・Storybookで共通UIを実装・確認する。実装順は[06_実装計画](../roadmap.md)と整合させる                                                                                                                                                       |
 
 CIでは依存インストール前にNode.jsとpnpmの実行バージョンをログ出力する。CI上の確認結果は対象コミットの実行ログで確認する。
 
