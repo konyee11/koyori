@@ -1,5 +1,7 @@
 import type { Metadata } from "next";
 import "./globals.css";
+import { gildaDisplay, zenKakuGothicNew, zenOldMincho } from "@/app/fonts.ts";
+import { ThemeProvider } from "@/components/providers/theme-provider";
 
 export const metadata: Metadata = {
     title: "Create Next App",
@@ -8,8 +10,14 @@ export const metadata: Metadata = {
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
     return (
-        <html lang="en" className={"h-full antialiased"}>
-            <body className="min-h-full flex flex-col">{children}</body>
+        <html
+            suppressHydrationWarning
+            lang="en"
+            className={`${gildaDisplay.variable} ${zenKakuGothicNew.variable} ${zenOldMincho.variable} h-full antialiased`}
+        >
+            <body className="min-h-full flex flex-col">
+                <ThemeProvider>{children}</ThemeProvider>
+            </body>
         </html>
     );
 }

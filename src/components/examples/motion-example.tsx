@@ -5,10 +5,14 @@ import { AnimatePresence, motion, MotionConfig, useReducedMotion } from "motion/
 
 import { Button } from "../ui/button";
 
+import { motionDuration, motionEasing } from "@/lib/motion.ts";
+
 export function MotionExample() {
     const [isVisible, setIsVisible] = useState(true);
 
     const shouldReduceMotion = useReducedMotion();
+
+    const duration = (shouldReduceMotion ? motionDuration.instant : motionDuration.slow) / 1000;
 
     return (
         <div className="flex flex-col items-center gap-4">
@@ -19,12 +23,23 @@ export function MotionExample() {
                             <motion.div
                                 className="rounded-lg border bg-card p-6 text-card-foreground shadow-sm"
                                 initial={{ opacity: 0, y: shouldReduceMotion ? 0 : 20 }}
-                                animate={{ opacity: 1, y: 0 }}
-                                exit={{ opacity: 0, y: shouldReduceMotion ? 0 : 20 }}
-                                transition={{
-                                    type: "tween",
-                                    duration: 0.35,
-                                    ease: "easeOut",
+                                animate={{
+                                    opacity: 1,
+                                    y: 0,
+                                    transition: {
+                                        type: "tween",
+                                        ease: motionEasing.enter,
+                                        duration,
+                                    },
+                                }}
+                                exit={{
+                                    opacity: 0,
+                                    y: shouldReduceMotion ? 0 : 20,
+                                    transition: {
+                                        type: "tween",
+                                        ease: motionEasing.exit,
+                                        duration,
+                                    },
                                 }}
                             >
                                 Hello, Motion!

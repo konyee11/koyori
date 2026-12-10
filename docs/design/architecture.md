@@ -617,6 +617,7 @@ Content-Type: image/webp
 - **テーマの保持**：初回は`prefers-color-scheme`に従い、明示的なユーザー選択後は`localStorage`に保存した`light`／`dark`を優先する。OS追従を再選択する専用UIはMVPでは設けない。DBにテーマ設定カラムを設けず、別端末同期は行わない。
 - **画面描画**：初期テーマ判定による明暗のちらつきを避けるため、初期描画前のクラス適用等を検討する。Tailwindのdark variantとUIの意味別CSS変数で文字・背景・境界・危険色を管理し、便箋モーダルも両テーマで可読性を保つ。`prefers-reduced-motion`を尊重する。正式なテーマとトークンはIssue #28で整備する。
 - **公開と表示文言の分離**：手紙のユーザー向け操作は「手紙を送る」「手紙を送りました」とする。一方、業務処理名は引き続き`publish`（公開）とし、公開成功後にランダム配信候補となるだけで、直ちに特定ユーザーへ届いたことを意味しない。
+- **テーマ管理の実装方式（Issue #28）**：next-themesを採用し、Root LayoutをServer Componentとして維持したまま、Client ComponentのThemeProviderでテーマを管理する。HTML要素のクラス、CSS変数、Tailwind CSSのdark variantを連動させる。ユーザーの選択は`localStorage`の`koyori-theme`に保存する。初期描画前のテーマ適用とOS設定の監視はnext-themesに委任する。選定理由・トレードオフ・検証結果は[ADR-019](../adr/0019-ui-and-animation-libraries.md)を参照する。正式なテーマ切り替えボタンはIssue #29で実装する。
 
 **共通UIの実装方針**：PC／スマートフォンに対応し、色・余白・書体・共通部品の意味を揃える。キーボード操作、フォーカス、タッチ操作、ラベル、十分なコントラスト、処理中・空状態・入力エラー・通信失敗を考慮する。Figma／FigJamでUX・画面を整理し、Issue #19で導入したshadcn/ui・Storybookを利用する。Storiesは実DB・秘密情報に依存せず、主要部品の状態を確認する。具体的なデザインシステム・追加UIライブラリはUI設計と実装計画で決める。
 
