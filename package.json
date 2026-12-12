@@ -57,7 +57,7 @@
         "prettier": "3.10.1",
         "storybook": "11.0.2",
         "tailwindcss": "4.3.3",
-        "typescript": "^5",
+        "typescript": "^6",
         "vite": "8.4.1",
         "vitest": "^5.1.1"
     },
