@@ -3,9 +3,10 @@
 import { Button as ButtonPrimitive } from "@base-ui/react/button";
 import { cva, type VariantProps } from "class-variance-authority";
 import { cn } from "cn";
-import { LoaderCircleIcon } from "lucide-react";
 import { cloneElement, isValidElement, useId } from "react";
 import type { SyntheticEvent } from "react";
+
+import { Spinner } from "./spinner";
 
 const buttonVariants = cva(
     [
@@ -125,7 +126,6 @@ function Button({
     const hasRenderChildren = renderElement && Object.hasOwn(renderElement.props, "children");
     const idleContent = hasRenderChildren ? renderElement.props.children : children;
     const layer = "col-start-1 row-start-1 inline-flex items-center justify-center gap-2";
-    const spin = "motion-safe:group-data-loading/button:animate-spin";
 
     const content = hasLoadingState ? (
         <span className="relative inline-grid items-center">
@@ -141,18 +141,16 @@ function Button({
             </span>
             {/* With the original label, fit the spinner in the existing horizontal padding. */}
             {showSpinnerBesideLabel && (
-                <LoaderCircleIcon
-                    aria-hidden="true"
+                <Spinner
                     className={cn(
                         "absolute top-1/2 -translate-y-1/2",
                         size === "sm" ? "-left-2 size-3" : "-left-3 size-4",
-                        spin,
                     )}
                 />
             )}
             {replaceContent && (
                 <span className={cn(layer, !loading && "invisible")}>
-                    <LoaderCircleIcon aria-hidden="true" className={cn("size-4", spin)} />
+                    <Spinner spinning={Boolean(loading)} />
                     {loadingLabel && (
                         <span id={pendingId} className={iconOnly ? "sr-only" : undefined}>
                             {loadingLabel}
