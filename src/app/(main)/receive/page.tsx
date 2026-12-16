@@ -35,11 +35,10 @@ export default async function ReceivePage() {
     }
 
     return (
-        <main className="flex min-h-screen flex-col items-center justify-center gap-4">
-            <h1 className="text-3xl font-semibold">Koyori</h1>
-            <h2 className="text-xl font-medium">手紙を受け取る</h2>
+        <div className="flex flex-col items-center gap-4 px-4 py-8">
+            <h1 className="text-xl font-medium">手紙を受け取る</h1>
             <p>※ 受信機能は後続Issueで実装します。</p>
             <LogoutButton />
-        </main>
+        </div>
     );
 }

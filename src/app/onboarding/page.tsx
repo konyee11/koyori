@@ -47,11 +47,10 @@ export default async function OnboardingPage() {
 
     // 4. 未完了の場合は現在のステップを表示
     return (
-        <main className="flex min-h-screen flex-col items-center justify-center gap-4 bg-stone-50 px-4 text-stone-900 dark:bg-stone-950 dark:text-stone-100">
-            <h1 className="text-3xl font-semibold">Koyori</h1>
+        <div className="flex flex-col items-center gap-4 px-4 py-8">
             <LogoutButton />
 
-            <h2 className="text-xl font-medium">初回設定 STEP {isStep1 ? "1" : "2"}</h2>
+            <h1 className="text-xl font-medium">初回設定 STEP {isStep1 ? "1" : "2"}</h1>
 
             <p className="text-center text-stone-600 dark:text-stone-400">
                 {isStep1 ? "読み終わった本を登録しましょう。" : "名刺代わりの10冊を選びましょう。"}
@@ -59,6 +58,6 @@ export default async function OnboardingPage() {
 
             <p className="text-sm text-stone-500">※ 初回設定機能は後続Issueで実装します。</p>
             {isStep1 && <SkipStep1Button />}
-        </main>
+        </div>
     );
 }
