@@ -5,7 +5,6 @@ import { eq } from "drizzle-orm";
 import { auth } from "@/lib/auth";
 import { db } from "@/db/client";
 import { user } from "@/db/auth-schema";
-import { LogoutButton } from "@/features/auth/components/logout-button";
 import { SkipStep1Button } from "@/features/onboarding/components/skip-step1-button";
 
 export const instant = false;
@@ -48,8 +47,6 @@ export default async function OnboardingPage() {
     // 4. 未完了の場合は現在のステップを表示
     return (
         <div className="flex flex-col items-center gap-4 px-4 py-8">
-            <LogoutButton />
-
             <h1 className="text-xl font-medium">初回設定 STEP {isStep1 ? "1" : "2"}</h1>
 
             <p className="text-center text-stone-600 dark:text-stone-400">

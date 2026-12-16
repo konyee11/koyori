@@ -1,18 +1,13 @@
 import type { ReactNode } from "react";
 
+import { AccountMenu } from "@/components/ui/account-menu";
+
 import { OnboardingLayout } from "@/components/layouts/onboarding-layout";
-import { ThemeToggle } from "@/components/ui/theme-toggle";
+import { Header } from "@/components/layouts/header";
 
 export default function OnboardingRouteLayout({ children }: { children: ReactNode }) {
     return (
-        <OnboardingLayout
-            header={
-                <div className="flex items-center justify-between">
-                    <span className="px-4 py-3 font-brand text-2xl">Koyori</span>
-                    <ThemeToggle />
-                </div>
-            }
-        >
+        <OnboardingLayout header={<Header actions={<AccountMenu />} />}>
             {children}
         </OnboardingLayout>
     );
