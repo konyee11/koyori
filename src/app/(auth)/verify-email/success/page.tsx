@@ -19,7 +19,7 @@ export default async function VerifyEmailResultPage({ searchParams }: PageProps)
                     Koyori
                 </Link>
                 <p className="mt-2 text-sm text-stone-600 dark:text-stone-400">
-                    本と人を、言葉で結ぶ。
+                    あなたの一冊が、誰かの次の一冊に。
                 </p>
             </div>
 
