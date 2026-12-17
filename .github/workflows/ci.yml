@@ -96,6 +96,12 @@ jobs:
                   fetch-depth: 0
                   persist-credentials: false
 
+            - name: Setup Node.js
+              uses: actions/setup-node@v7
+              with:
+                  node-version-file: mise.toml
+                  package-manager-cache: false
+
             - name: Install Gitleaks CLI
               shell: bash
               run: |
@@ -107,6 +113,9 @@ jobs:
                       https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_linux_x64.tar.gz
                   printf '%s  %s\n' 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb "$archive" | sha256sum --check --status
                   tar -xzf "$archive" -C "$install_dir" gitleaks
+
+            - name: Test secret scan
+              run: GITLEAKS_BIN="$RUNNER_TEMP/gitleaks/gitleaks" node --test scripts/normalize-secret-scan.test.mjs
 
             - name: Scan Git history for secrets
               shell: bash
@@ -122,32 +131,4 @@ jobs:
                       exit 1
                   fi
 
-                  scan_dir="$(mktemp -d "$RUNNER_TEMP/gitleaks-scan.XXXXXXXX")"
-                  trap 'rm -rf -- "$scan_dir"' EXIT
-                  # Run Git separately so Gitleaks cannot mask its failure (gitleaks#2129).
-                  # Compare merges with their first parent without restricting the commit walk.
-                  if ! git log --format=medium --patch --unified=0 --full-history --diff-merges=first-parent \
-                       --no-color --no-show-signature --no-ext-diff --no-textconv --no-renames \
-                       "$BASE_SHA..$HEAD_SHA" -- > "$scan_dir/git.patch" 2> "$scan_dir/git-errors" ||
-                     [[ -s "$scan_dir/git-errors" ]] || ! grep -Fxq "commit $HEAD_SHA" "$scan_dir/git.patch"; then
-                      echo "::error::Cannot obtain the Git patches for the secret scan."
-                      exit 1
-                  fi
-
-                  # Scan outside the checkout so only the CLI default rules and exclusions apply.
-                  cd "$scan_dir" || exit 1
-                  unset GITLEAKS_CONFIG GITLEAKS_CONFIG_TOML
-                  patch_bytes="$(wc -c < git.patch | tr -d '[:space:]')"
-                  scan_status=0
-                  "$RUNNER_TEMP/gitleaks/gitleaks" stdin --redact=100 --no-banner --no-color --log-level info \
-                      --ignore-gitleaks-allow --exit-code 42 < git.patch > scan.log 2>&1 || scan_status=$?
-                  if [[ "$scan_status" == 42 ]]; then
-                      echo "::error::Gitleaks detected potential secrets in the Git commit range."
-                      exit 42
-                  fi
-                  if [[ "$scan_status" != 0 ]] || ! grep -Fq " INF scanned ~$patch_bytes bytes (" scan.log ||
-                     ! grep -Eq ' INF no leaks found$' scan.log; then
-                      echo "::error::Gitleaks did not complete the Git history scan."
-                      exit 1
-                  fi
-                  echo "Gitleaks scanned the Git commit range without findings."
+                  node scripts/normalize-secret-scan.mjs "$RUNNER_TEMP/gitleaks/gitleaks"
