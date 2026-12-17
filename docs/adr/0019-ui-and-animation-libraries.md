@@ -76,7 +76,7 @@ P03（#18・#19）で実環境のNext.js・React・Tailwindとの互換性、ビ
 - テーマ変更時の意図しないCSSトランジションを抑制する。
 - 初期テーマ適用に伴うHTML要素の属性差異に対応するため、`suppressHydrationWarning` をHTML要素に限定して指定する。
 - テーマの端末間同期やOS追従を再選択する専用UIはMVPの対象外とする。
-- 正式なテーマ切り替えボタンはIssue #29で実装する。
+- 正式なテーマ切り替えボタンと演出はIssue #29で実装・検証する（第6.5節）。
 
 ### 6.3 トレードオフ
 
@@ -100,6 +100,15 @@ P03（#18・#19）で実環境のNext.js・React・Tailwindとの互換性、ビ
 検証中に古いCSSが配信される現象が発生したが、クリーンビルドによって解消した。古いCSSが配信された具体的な原因は未特定。
 
 Vercel環境、最新CI、ストレージ利用不能時の挙動は未確認。
+
+### 6.5 テーマ切り替えの演出（Issue #29、2026-12-17採用）
+
+[画面設計第1.3節](../design/ui.md)のCircular Revealに、Magic UIの[Animated Theme Toggler](https://github.com/magicuidesign/magicui/blob/6874efdc42dec5d5d52005743abc69bf0e8c9fe7/apps/www/registry/magicui/animated-theme-toggler.tsx)の円形処理と[補助CSS](https://github.com/magicuidesign/magicui/blob/6874efdc42dec5d5d52005743abc69bf0e8c9fe7/apps/www/styles/globals.css)を採用した。既存のReact・Button・Lucideで実装でき、分数倍率での中心ずれと描画開始時のちらつきに対処できる。参照コミット、変更箇所、著作権表示、MIT原文は[第三者ライセンス表示](../../THIRD_PARTY_NOTICES.md#magic-ui--animated-theme-toggler)に記録した。
+
+- テーマの確定・初期適用・保存は引き続きnext-themesに委ねる。View Transitionの更新コールバックでテーマを反映し、`ready` 後に `Element.animate()` で新しい画面を月／太陽の中心から最遠隅まで広げる。座標と半径は割合、時間はSignature（600ms）、イージングは `ease-in-out` とする。
+- 標準フェードの抑止と開始時のクリップはテーマ遷移中のルートに限定する。演出中の再操作は無視し、終了・失敗・アンマウント時に後処理する。Reduced Motion、装飾アニメーション無効、非対応環境では即時反映し、遷移失敗時も選択を反映する。
+
+**ローカル検証（2026-12-17）**。Chrome 159の静的Storybookで幅320／390／960／1280px、デバイス倍率1.5／2／1.25／1をそれぞれ組み合わせ、両方向で600msの円形マスクを確認した。300ms時点の画像で円の内外の背景色を照合し、標準フェードの停止を確認した。連打、キーボード、フォーカス、タップ、再読み込み後の保存値、通知・ユーザーメニューからの切り替え、動作設定、API無効化・例外時の即時反映、別のView Transitionの標準フェードを確認した。破棄後の遅延応答はUIテストで検証した。Next.js本番ビルドでは両ヘッダーのルートに補助CSSが含まれることを確認した。Safari・Firefox・実機での描画は未検証。
 
 ## 7. 参考資料
 

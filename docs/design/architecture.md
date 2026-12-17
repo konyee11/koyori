@@ -207,7 +207,7 @@ src/
 
 - **Server Actions**：手紙の公開・削除、受信要求、開封後の選択、読了登録、感想送信、名刺操作などの画面からの更新。未公開／未送信の入力退避はブラウザ内で完結する。
 - **Server Components**：プロフィール、手紙・読書記録一覧などの初期データ取得。内部Service／クエリを直接利用できる。
-- **Route Handlers**：Better Authの標準HTTP入口、外部Webhook等の必要なHTTP入口、書籍検索・詳細GET、プロフィール基本情報と任意画像の`POST /api/profile`（multipart）。Google Booksの通信・正規化はBook Serviceへ委譲する。実際の入口・契約は各API設計に従う。
+- **Route Handlers**：Better Authの標準HTTP入口、外部Webhook等の必要なHTTP入口、書籍検索・詳細GET、プロフィール基本情報と任意画像の`POST /api/profile`（multipart）、通知一覧・未読件数のGET（第10.1節）。Google Booksの通信・正規化はBook Serviceへ委譲する。実際の入口・契約は各API設計に従う。
 - **共通原則**：入口で認証・進捗・入力を確認し、必要な認可と状態検証を副作用より前に行う。Serviceで状態依存条件をTx内に再検証する。公開・認証・オンボーディング・退会等の例外は個別契約に従う。
 
 ### 5.3 共通入出力・エラー処理
@@ -342,7 +342,7 @@ UIの連打防止だけでは複数タブ・複数端末・再送を制御でき
 
 **認証のレート制限保存先**：Better Auth 1.7.28の`rateLimit.storage = "database"`を採用し、Vercelの複数インスタンスから同じNeon PostgreSQLを参照する。`rateLimit.enabled = true`を明示する。Redisなどの新規サービスはMVPで追加しない。Better Authが管理する`rateLimit`物理テーブルは業務エンティティ11種類には含めない。
 
-- **対象の境界**：Better Authの標準HTTP認証エンドポイントへのクライアントリクエストを制限する。Koyori独自のServer Actions、Google Books向けGET Route Handlers、およびサーバー側から`auth.api`を直接呼ぶ処理は、この設定だけで制限できるとみなさず、必要に応じて別のアプリ側保護を設ける。
+- **対象の境界**：Better Authの標準HTTP認証エンドポイントへのクライアントリクエストを制限する。Koyori独自のServer Actions、書籍・通知のGET Route Handlers、およびサーバー側から`auth.api`を直接呼ぶ処理は、この設定だけで制限できるとみなさず、必要に応じて別のアプリ側保護を設ける。
 - **認証エンドポイント別の制限値**：その他の認証操作は60秒100回、ログインは60秒5回、新規登録は60秒3回、メール認証の手動再送は300秒3回、パスワード再設定申請は300秒3回、再設定の確定は60秒5回とする。Better Authの`customRules`で個別指定し、共通上限`window: 60, max: 100`も明示する。
 - **制限単位・残る検証**：接続元IPと認証経路に基づく制限を初期防御とする。信頼できるプロキシヘッダーのみ使用し、Vercel上の動作、固定版1.7.28での内部パス／ルール優先順位／429、複数IPから同じメールアドレスを狙う悪用への追加防御を検証する。これらの数値は**MVP公開時の初期値として確定**し、運用上の観測で変更が必要な場合は判断理由を記録する。
 - **実装／検証**：Better Auth 1.7.28に合わせた認証スキーマを生成し、`rateLimit`テーブルをDrizzle Kitのマイグレーションに含める。連続アクセス時の429、再試行ヘッダー、別インスタンス間の共有、DB障害時の動作を検証する。
@@ -615,9 +615,9 @@ Content-Type: image/webp
 
 - **共通ヘッダー**：ライト／ダーク切り替えボタンを通知ベルの左に配置する。ライト時は月、ダーク時は太陽アイコン。クリック時にアプリ全体のテーマを更新する。ログイン・新規登録を含む公開画面でもテーマを適用する。
 - **テーマの保持**：初回は`prefers-color-scheme`に従い、明示的なユーザー選択後は`localStorage`に保存した`light`／`dark`を優先する。OS追従を再選択する専用UIはMVPでは設けない。DBにテーマ設定カラムを設けず、別端末同期は行わない。
-- **画面描画**：初期テーマ判定による明暗のちらつきを避けるため、初期描画前のクラス適用等を検討する。Tailwindのdark variantとUIの意味別CSS変数で文字・背景・境界・危険色を管理し、便箋モーダルも両テーマで可読性を保つ。`prefers-reduced-motion`を尊重する。正式なテーマとトークンはIssue #28で整備する。
+- **画面描画**：初期テーマ判定による明暗のちらつきを避けるため、next-themesで初期描画前にHTMLのテーマクラスを適用する。Tailwindのdark variantとUIの意味別CSS変数で文字・背景・境界・危険色を管理し、便箋モーダルも両テーマで可読性を保つ。`prefers-reduced-motion`を尊重する。正式なテーマとトークンはIssue #28で整備する。
 - **公開と表示文言の分離**：手紙のユーザー向け操作は「手紙を送る」「手紙を送りました」とする。一方、業務処理名は引き続き`publish`（公開）とし、公開成功後にランダム配信候補となるだけで、直ちに特定ユーザーへ届いたことを意味しない。
-- **テーマ管理の実装方式（Issue #28）**：next-themesを採用し、Root LayoutをServer Componentとして維持したまま、Client ComponentのThemeProviderでテーマを管理する。HTML要素のクラス、CSS変数、Tailwind CSSのdark variantを連動させる。ユーザーの選択は`localStorage`の`koyori-theme`に保存する。初期描画前のテーマ適用とOS設定の監視はnext-themesに委任する。選定理由・トレードオフ・検証結果は[ADR-019](../adr/0019-ui-and-animation-libraries.md)を参照する。正式なテーマ切り替えボタンはIssue #29で実装する。
+- **テーマ管理の実装方式（Issue #28）**：next-themesを採用し、Root LayoutをServer Componentとして維持したまま、Client ComponentのThemeProviderでテーマを管理する。HTML要素のクラス、CSS変数、Tailwind CSSのdark variantを連動させる。ユーザーの選択は`localStorage`の`koyori-theme`に保存する。初期描画前のテーマ適用とOS設定の監視はnext-themesに委任する。選定理由・トレードオフ・検証結果は[ADR-019](../adr/0019-ui-and-animation-libraries.md)を参照する。正式なテーマ切り替えボタンとCircular RevealはIssue #29で実装・検証する。演出は月／太陽アイコンを起点にSignature（600ms）を基準とし、Magic UIのAnimated Theme TogglerとView Transition APIとの統合を候補とする。イージングは実装時に調整し、Reduced Motion設定時・非対応環境では即時切り替えとする。
 
 **共通UIの実装方針**：PC／スマートフォンに対応し、色・余白・書体・共通部品の意味を揃える。キーボード操作、フォーカス、タッチ操作、ラベル、十分なコントラスト、処理中・空状態・入力エラー・通信失敗を考慮する。Figma／FigJamでUX・画面を整理し、Issue #19で導入したshadcn/ui・Storybookを利用する。Storiesは実DB・秘密情報に依存せず、主要部品の状態を確認する。具体的なデザインシステム・追加UIライブラリはUI設計と実装計画で決める。
 
@@ -625,13 +625,17 @@ Content-Type: image/webp
 
 参考（2026-11-26確認）：[shadcn/uiのBase UI標準化](https://ui.shadcn.com/docs/changelog/2026-07-base-ui-default)、[Eased UI公開リポジトリ・ライセンス](https://github.com/easedui/ui)、[Motion Primitives公開リポジトリ](https://github.com/ibelick/motion-primitives)、[Magic UI MITライセンス](https://github.com/magicuidesign/magicui/blob/main/LICENSE.md)、除外根拠：[Animate UI](https://github.com/imskyleen/animate-ui/blob/main/LICENSE.md)・[React Bits](https://github.com/DavidHDev/react-bits/blob/main/LICENSE.md)・[Aceternity UI](https://ui.aceternity.com/licence)、[Motionのアクセシビリティ](https://motion.dev/docs/react-accessibility)。
 
-**実装照合（2026-11-24）**：現行`src/app/globals.css`はOSのprefers-color-schemeによる配色のみで、手動切り替え・localStorage保持は未実装。`src/app/layout.tsx`は初期テンプレートのlang="en"、Create Next Appのメタ情報を残している。日本語UIに対応する文書言語・メタ情報へ共通UI工程で更新する。shadcn/ui・Storybookは未導入。Figma上の設計・Storybookの部品表示は業務機能やE2Eの完成とは別に扱う。
+**実装照合の履歴（2026-11-24）**：当時の`src/app/globals.css`はOSのprefers-color-schemeによる配色のみで、手動切り替え・localStorage保持は未実装。`src/app/layout.tsx`は初期テンプレートのlang="en"、Create Next Appのメタ情報を残している。日本語UIに対応する文書言語・メタ情報へ共通UI工程で更新する。shadcn/ui・Storybookは未導入。Figma上の設計・Storybookの部品表示は業務機能やE2Eの完成とは別に扱う。
 
-**Issue #19の実装照合**。shadcn/uiの基盤CSSはアプリとStorybookで共用する。アプリ全体の手動テーマ切り替えと選択の保持は後続工程。ルートレイアウトには `lang="en"` と初期メタ情報が残っている。
+**Issue #19時点の実装照合**。shadcn/uiの基盤CSSはアプリとStorybookで共用する。アプリ全体の手動テーマ切り替えと選択の保持は後続工程。ルートレイアウトには `lang="en"` と初期メタ情報が残っている。
 
 画面ごとの操作や文言は[04_画面設計](ui.md)を正本とする。
 
-AppShell・FocusLayout・AuthLayoutと履歴管理は[画面設計](ui.md)第1章・[ADR-020](../adr/0020-routing-and-ui-state.md)に従う。画面と各サーバー入口で認証・進捗・所有権を確認し、未完了のログイン済み本人に許可する退会専用確認の例外を維持する。推薦と感想はURL階層を共有し、Service・業務処理は分離する。感想のURL読取・prefetch・サーバー描画には開封の副作用を持たせない。
+AppShell・FocusLayout・AuthLayout・OnboardingLayoutと履歴管理は[画面設計](ui.md)第1章・[ADR-020](../adr/0020-routing-and-ui-state.md)に従う。画面と各サーバー入口で認証・進捗・所有権を確認し、未完了のログイン済み本人に許可する退会専用確認の例外を維持する。推薦と感想はURL階層を共有し、Service・業務処理は分離する。感想のURL読取・prefetch・サーバー描画には開封の副作用を持たせない。
+
+AuthLayoutは認証ルートの本文を中央配置する枠組みを担当し、OnboardingLayoutは初回設定用のヘッダーと本文領域を担当する。オンボーディングのヘッダーは共通部品を利用し、第1.5.1節の許可済み操作に限定する。セッション・進捗・退会例外の判定は各画面・サーバー入口の責務とする。
+
+AppShellのヘッダーは通知ベルから非モーダルPopoverを開く。パネルとユーザーメニューは排他的なReactローカル状態として扱い、通知パネルの開閉ではURLや履歴を変更しない。Issue #29はこのUI基盤を整備する。P10ではパネルを開いたときの通知一覧取得と未読件数取得をGET Route Handlerへ接続し、既存設計のサーバー側クエリ・Service・DTO・認可を再利用する。既読化はServer Actionを維持する。パネル閉鎖時に一覧状態を破棄し、共有・永続一覧キャッシュを設けない。取得契機と古い応答の抑止は[通知API設計](api/06-feedback-notifications.md)第15.1節、見た目・フォーカス・履歴は[画面設計](ui.md)第7章に従う。
 
 全画面に渡す出会いの状態は、既存 `getReceiveState` の判定を再利用した有効未選択数と新規受信資格の最小投影に限る。本文・宛名・作者等を含めず、共有キャッシュに保存しない。P03は状態を受け取れるUIを用意し、DB基盤が整ったP09で接続する。
 
