@@ -1,0 +1,179 @@
+/* sticky で本文末尾にナビの実寸を確保し、フォーカス移動にも余白を残す。 */
+html:has(.floating-navigation) {
+    scroll-padding-bottom: calc(114px + 0.875rem + env(safe-area-inset-bottom, 0px));
+}
+
+.floating-navigation {
+    --crest: url("/brand/navigation/crest-light.svg");
+    --crest-mask: url("/brand/navigation/crest-mask.svg");
+    --bottom-gap: calc(18px + env(safe-area-inset-bottom, 0px));
+    position: sticky;
+    bottom: var(--bottom-gap);
+    z-index: 30;
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    flex: none;
+    width: min(
+        320px,
+        100% - 32px - 2 * max(env(safe-area-inset-left, 0px), env(safe-area-inset-right, 0px))
+    );
+    margin: 16px auto var(--bottom-gap);
+    font-size: 0.75rem;
+    line-height: 0.875rem;
+    color: var(--foreground);
+}
+
+.dark .floating-navigation {
+    --crest: url("/brand/navigation/crest-dark.svg");
+}
+
+@media (width < 352px) {
+    .floating-navigation {
+        --crest: url("/brand/navigation/crest-narrow-light.svg");
+        --crest-mask: url("/brand/navigation/crest-narrow-mask.svg");
+    }
+
+    .dark .floating-navigation {
+        --crest: url("/brand/navigation/crest-narrow-dark.svg");
+    }
+}
+
+/* 書き出したSVG内のぼかしでは、ページの背後の要素を参照できない。 */
+.floating-navigation::before,
+.floating-navigation::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    z-index: -1;
+}
+
+.floating-navigation::before {
+    mask: var(--crest-mask) center / 100% 100% no-repeat;
+    background: var(--card);
+}
+
+@supports (backdrop-filter: blur(20px)) or (-webkit-backdrop-filter: blur(20px)) {
+    .floating-navigation::before {
+        background: transparent;
+        -webkit-backdrop-filter: blur(20px);
+        backdrop-filter: blur(20px);
+    }
+}
+
+.floating-navigation::after {
+    background: var(--crest) center / 100% 100% no-repeat;
+    filter: drop-shadow(0 5px 6px rgb(23 41 51 / 13%));
+}
+
+.dark .floating-navigation::after {
+    filter: drop-shadow(0 5px 6px rgb(23 41 51 / 18%));
+}
+
+.floating-navigation a {
+    position: relative;
+    display: flex;
+    flex-direction: column-reverse;
+    align-items: center;
+    justify-content: flex-end;
+    padding-bottom: 7px;
+    border-radius: 32px;
+    text-align: center;
+}
+
+.floating-navigation a[aria-current] {
+    font-weight: 700;
+}
+
+.floating-navigation a:focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 2px;
+    box-shadow: 0 0 0 6px var(--card);
+}
+
+.floating-navigation .navigation-label {
+    margin-top: 3px;
+}
+
+/* 数値・警告を中央リンクの操作範囲とフォーカス枠の内側に収める。 */
+.floating-navigation .navigation-center {
+    margin-inline: -8px;
+}
+
+.floating-navigation .navigation-side {
+    margin: 22px 8px 0;
+}
+
+.floating-navigation a > .navigation-icon {
+    width: 24px;
+    height: 24px;
+    margin: 17px 0 7px;
+    background-size: contain;
+}
+
+.floating-navigation .letter {
+    background-image: url("/brand/navigation/letter-light.svg");
+}
+
+.floating-navigation .books {
+    background-image: url("/brand/navigation/books-light.svg");
+}
+
+.dark .floating-navigation .letter {
+    background-image: url("/brand/navigation/letter-dark.svg");
+}
+
+.dark .floating-navigation .books {
+    background-image: url("/brand/navigation/books-dark.svg");
+}
+
+.navigation-indicator {
+    position: absolute;
+    bottom: 2px;
+    width: calc(100% / 3);
+    pointer-events: none;
+}
+
+.navigation-indicator::before {
+    content: "";
+    display: block;
+    margin: auto;
+    width: 24px;
+    height: 2.5px;
+    border-radius: 2px;
+    background: var(--primary);
+}
+
+.floating-navigation[data-animated="true"] .navigation-indicator {
+    transition: transform var(--motion-normal) ease-out;
+}
+
+.floating-navigation[data-animated="true"] .navigation-icon {
+    transition: scale 100ms ease-out;
+}
+
+.floating-navigation[data-animated="true"] a:active .navigation-icon {
+    scale: 0.96;
+}
+
+@media (hover: hover) {
+    .floating-navigation[data-animated="true"] a:hover .letter {
+        animation: navigation-letter var(--motion-normal) ease-out;
+    }
+
+    .floating-navigation[data-animated="true"] a:hover .books {
+        animation: navigation-books var(--motion-normal) ease-out;
+    }
+}
+
+@keyframes navigation-letter {
+    50% {
+        transform: translateY(-2px);
+    }
+}
+
+@keyframes navigation-books {
+    50% {
+        transform: rotate(-6deg);
+    }
+}

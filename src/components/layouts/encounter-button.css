@@ -1,0 +1,46 @@
+/* 輪は静止させ、直径68px以内で光だけを変化させる。 */
+.encounter-halo-glow {
+    position: absolute;
+    inset: 1px;
+    border-radius: 50%;
+    background: radial-gradient(circle, #b18538 0%, #b1853870 58%, transparent 71%);
+    opacity: 0.24;
+}
+
+.dark .encounter-halo-glow {
+    background: radial-gradient(circle, #d6b775 0%, #d6b77570 58%, transparent 71%);
+}
+
+.encounter-halo-glow[data-empty="true"] {
+    opacity: 0.12;
+}
+
+.encounter-halo-glow[data-animated="true"] {
+    animation: encounter-glow 6s ease-in-out infinite;
+}
+
+@keyframes encounter-glow {
+    50% {
+        filter: opacity(60%);
+    }
+}
+
+.encounter-marker {
+    color: #936a2d;
+    /* 背後の明暗にかかわらず、数字の縁は不透明な面色にする。 */
+    -webkit-text-stroke: 2px var(--card);
+    paint-order: stroke fill;
+}
+
+.dark .encounter-marker {
+    color: #d8b878;
+}
+
+.encounter-marker[data-loading="true"] {
+    color: var(--muted-foreground);
+    font-size: 12px;
+}
+
+.encounter-marker svg {
+    color: var(--warning);
+}

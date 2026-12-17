@@ -11,7 +11,7 @@ export function AppShell({ header, navigation, children }: AppShellProps) {
         <div className="flex flex-col min-h-dvh bg-background text-foreground">
             <header>{header}</header>
             <main className="flex-1">{children}</main>
-            {navigation != null && <nav>{navigation}</nav>}
+            {navigation}
         </div>
     );
 }

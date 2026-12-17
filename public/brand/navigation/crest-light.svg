@@ -1,0 +1,22 @@
+<svg preserveAspectRatio="none" overflow="visible" style="display: block;" width="320" height="94" viewBox="0 0 320 94" fill="none" xmlns="http://www.w3.org/2000/svg">
+<g id="Central Crest / translucent shell" clip-path="url(#clip0_0_18)">
+<foreignObject x="-20.5" y="-20.5" width="361" height="135"><div xmlns="http://www.w3.org/1999/xhtml" style="backdrop-filter:blur(10px);clip-path:url(#bgblur_1_0_18_clip_path);height:100%;width:100%"></div></foreignObject><g id="Vector" filter="url(#filter0_d_0_18)" data-figma-bg-blur-radius="20">
+<path d="M36 94C26.4522 94 17.2955 90.2072 10.5442 83.4558C3.79285 76.7045 0 67.5478 0 58C0 48.4522 3.79285 39.2955 10.5442 32.5442C17.2955 25.7928 26.4522 22 36 22H96C118 22 123 0 160 0C197 0 202 22 224 22H284C293.548 22 302.705 25.7928 309.456 32.5442C316.207 39.2955 320 48.4522 320 58C320 67.5478 316.207 76.7045 309.456 83.4558C302.705 90.2072 293.548 94 284 94H36Z" fill="white" fill-opacity="0.75" stroke="#E3ECEF"/>
+</g>
+</g>
+<defs>
+<filter id="filter0_d_0_18" x="-20.5" y="-20.5" width="361" height="135" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB">
+<feFlood flood-opacity="0" result="BackgroundImageFix"/>
+<feColorMatrix in="SourceAlpha" type="matrix" values="0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 127 0" result="hardAlpha"/>
+<feOffset dy="5"/>
+<feGaussianBlur stdDeviation="6"/>
+<feColorMatrix type="matrix" values="0 0 0 0 0.09 0 0 0 0 0.16 0 0 0 0 0.2 0 0 0 0.13 0"/>
+<feBlend mode="normal" in2="BackgroundImageFix" result="effect1_dropShadow_0_18"/>
+<feBlend mode="normal" in="SourceGraphic" in2="effect1_dropShadow_0_18" result="shape"/>
+</filter>
+<clipPath id="bgblur_1_0_18_clip_path" transform="translate(20.5 20.5)"><path d="M36 94C26.4522 94 17.2955 90.2072 10.5442 83.4558C3.79285 76.7045 0 67.5478 0 58C0 48.4522 3.79285 39.2955 10.5442 32.5442C17.2955 25.7928 26.4522 22 36 22H96C118 22 123 0 160 0C197 0 202 22 224 22H284C293.548 22 302.705 25.7928 309.456 32.5442C316.207 39.2955 320 48.4522 320 58C320 67.5478 316.207 76.7045 309.456 83.4558C302.705 90.2072 293.548 94 284 94H36Z"/>
+</clipPath><clipPath id="clip0_0_18">
+<rect width="320" height="94" fill="white"/>
+</clipPath>
+</defs>
+</svg>
