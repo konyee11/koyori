@@ -112,6 +112,39 @@ SOFTWARE.
 
 ```
 
+## Magic UI — Animated Theme Toggler
+
+- 参照コミット：[6874efdc42dec5d5d52005743abc69bf0e8c9fe7](https://github.com/magicuidesign/magicui/commit/6874efdc42dec5d5d52005743abc69bf0e8c9fe7)
+- [上流コンポーネント](https://github.com/magicuidesign/magicui/blob/6874efdc42dec5d5d52005743abc69bf0e8c9fe7/apps/www/registry/magicui/animated-theme-toggler.tsx)から、円の中心・半径の割合計算、View Transition API と Web Animations API の連携、連続操作の抑止と後処理を `src/components/ui/theme-toggle.tsx` に取り込みました。テーマ管理は next-themes に委ね、Koyori の Button と時間トークンに合わせて変更しています。
+- [上流スタイル](https://github.com/magicuidesign/magicui/blob/6874efdc42dec5d5d52005743abc69bf0e8c9fe7/apps/www/styles/globals.css)から、標準フェードの抑止、遷移時間の同期、開始時のクリップを `src/components/ui/theme-toggle.css` に取り込み、テーマ切り替え中に適用範囲を限定しました。
+- [ライセンス](https://github.com/magicuidesign/magicui/blob/6874efdc42dec5d5d52005743abc69bf0e8c9fe7/LICENSE.md)
+
+### MITライセンス原文
+
+```text
+MIT License
+
+Copyright (c) Magic UI
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
 ## shadcn/ui
 
 UIコンポーネントおよび共通スタイルの基盤として、shadcn v4.24.0 を使用しています。

@@ -1,0 +1,15 @@
+/* Magic UI Animated Theme Toggler の補助スタイルをテーマ切り替え中だけ適用する。 */
+html[data-theme-transition="active"]::view-transition-group(root) {
+    animation-duration: var(--motion-signature);
+}
+
+html[data-theme-transition="active"]::view-transition-old(root),
+html[data-theme-transition="active"]::view-transition-new(root) {
+    animation: none;
+    mix-blend-mode: normal;
+}
+
+html[data-theme-transition="active"]::view-transition-new(root) {
+    /* ready から Web Animations の開始まで新テーマが全面に見えるのを防ぐ。 */
+    clip-path: circle(0%);
+}
