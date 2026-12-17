@@ -99,10 +99,33 @@ function DropdownMenuSeparator({ className, ...props }: MenuPrimitive.Separator.
     );
 }
 
+function DropdownMenuCheckboxItem({ className, ...props }: MenuPrimitive.CheckboxItem.Props) {
+    const classes = cn(
+        "flex min-h-11 items-center gap-2 px-3 py-2",
+        "rounded-sm cursor-pointer outline-none select-none",
+        "data-highlighted:bg-muted",
+        "data-disabled:pointer-events-none",
+        "data-disabled:opacity-50",
+    );
+
+    return (
+        <MenuPrimitive.CheckboxItem
+            data-slot="dropdown-menu-checkbox-item"
+            className={
+                typeof className === "function"
+                    ? (state) => cn(classes, className(state))
+                    : cn(classes, className)
+            }
+            {...props}
+        />
+    );
+}
+
 export {
     DropdownMenu,
     DropdownMenuTrigger,
     DropdownMenuContent,
     DropdownMenuItem,
     DropdownMenuSeparator,
+    DropdownMenuCheckboxItem,
 };
