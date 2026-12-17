@@ -1,10 +1,11 @@
-import type { ReactNode } from "react";
+import { Suspense, type ReactNode } from "react";
 
 import { AppShell } from "@/components/layouts/app-shell";
 import { Header } from "@/components/layouts/header";
-import { requireCompletedUser } from "@/features/auth/lib/require-completed-user";
-
+import { Skeleton } from "@/components/ui/skeleton";
 import { UserMenu } from "@/components/ui/user-menu";
+import { requireCompletedUser } from "@/features/auth/lib/require-completed-user";
+import { NotificationPanel } from "@/features/notifications/components/notification-panel";
 
 export default async function MainRouteLayout({ children }: { children: ReactNode }) {
     const currentUser = await requireCompletedUser();
@@ -14,7 +15,15 @@ export default async function MainRouteLayout({ children }: { children: ReactNod
             header={
                 <Header
                     logoHref="/receive"
-                    actions={<UserMenu name={currentUser.name} image={currentUser.image} />}
+                    actions={
+                        <>
+                            <Suspense fallback={<Skeleton className="size-11" />}>
+                                <NotificationPanel key={currentUser.id} />
+                            </Suspense>
+
+                            <UserMenu name={currentUser.name} image={currentUser.image} />
+                        </>
+                    }
                 />
             }
             navigation={null}
