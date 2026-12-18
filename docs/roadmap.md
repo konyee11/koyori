@@ -149,9 +149,9 @@ Issue #18の再設計を[画面設計](design/ui.md)と[ADR-020](adr/0020-routin
 ### P05｜認証画面・書籍GETと登録用の共通処理
 
 - 対象：登録・ログイン・メール認証・再設定の共通UI接続、進捗ゲート、STEP 1スキップの共通ActionResult統一、GET /api/books/search・/api/books/volumes/[volumeId]。
-- 書籍：本人認証・許可進捗、検索語／位置／Volume ID・レート制限、本人readingStatus、10件ページング、書誌不正／上流障害とKoyori側制限の区別、共有キャッシュ禁止。
-- 完了：既存認証機能を壊さず検索・詳細取得を画面から利用可能。実通信・HTTP直接操作・未認証／未完了例外・他人状態非露出・異常応答の確認。登録Serviceと接続できるDTO。
-- 参照：API分冊01〜03、画面設計第1・3章。Playwrightは主要認証／初回設定の実画面検証時に導入。
+- 書籍：有効なセッションを必須とし、全進捗状態（`step1`・`step2`・`completed`）で検索・詳細GETを許可する。両GETの進捗確認は廃止し、STEP 2の画面、通常画面・更新系処理の進捗制御は維持する。TASK 04で確定した入力境界・10件ページング・HTTP契約に従う。検索・詳細のDTOに本人の`readingStatus`と`readingRecordId`を付け、各応答を`Cache-Control: private, no-store`とする。両GETで本人ID単位の60秒30回の固定窓を共有し、専用PostgreSQL補助表の枠確定後にGoogle Booksを呼ぶ。
+- 完了：既存認証機能を壊さず検索・詳細取得を画面から利用可能。実通信とHTTP直接操作で、未認証拒否、認証済みの全進捗状態での両GET許可、通常画面・更新系の進捗制御、他人状態の非露出、入力境界、キャッシュ制御、Koyori側と上流側の異常応答を確認する。固定窓の更新競合と退会時の連鎖削除は実PostgreSQLで検証する。登録Serviceと接続できるDTOを返す。
+- 参照：[Issue #59](https://github.com/konyee11/koyori/issues/59)、[ADR-022](adr/0022-book-get-onboarding.md)、[ADR-023](adr/0023-book-api-rate-limits.md)、API分冊01〜03、DB設計第4.4節、画面設計第1・3章。Playwrightは主要認証／初回設定の実画面検証時に導入。
 
 ### P06｜読了本登録・初回設定・読書管理基盤
 
