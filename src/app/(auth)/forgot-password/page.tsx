@@ -1,9 +1,15 @@
 "use client";
 
+import { Field } from "@base-ui/react/field";
 import { useRef, useState, type SubmitEvent } from "react";
 import Link from "next/link";
 import { z } from "zod";
 
+import { Button } from "@/components/ui/button";
+import { Card } from "@/components/ui/card";
+import { FieldError } from "@/components/ui/field-error";
+import { InlineNotice } from "@/components/ui/inline-notice";
+import { Input } from "@/components/ui/input";
 import { authClient } from "@/lib/auth-client";
 
 const forgotPasswordSchema = z.object({
@@ -68,23 +74,24 @@ export default function ForgotPasswordPage() {
                 <Link href="/" className="text-3xl font-semibold">
                     Koyori
                 </Link>
-                <p className="mt-2 text-sm text-stone-600 dark:text-stone-400">
+                <p className="mt-2 text-sm text-muted-foreground">
                     あなたの一冊が、誰かの次の一冊に。
                 </p>
             </div>
 
-            <div className="rounded-2xl border border-stone-200 bg-white p-8 shadow-sm dark:border-stone-800 dark:bg-stone-900">
+            <Card className="gap-5">
                 {success ? (
                     <div role="status" className="space-y-5 text-center">
                         <h1 className="text-2xl font-semibold">メールをご確認ください</h1>
 
-                        <p className="text-sm leading-7 text-stone-600 dark:text-stone-400">
+                        <p className="text-sm leading-7 text-muted-foreground">
                             再設定メールの申請を受け付けました。
-                            登録されているメールアドレスの場合、 再設定用のリンクをお送りします。
+                            登録されているメールアドレスの場合、再設定用のリンクをお送りします。
                             メールが届かない場合は迷惑メールフォルダを確認し、
                             時間をおいて再申請してください。
                         </p>
-                        <button
+                        <Button
+                            variant="ghost"
                             type="button"
                             onClick={() => {
                                 setEmail("");
@@ -92,27 +99,27 @@ export default function ForgotPasswordPage() {
                                 setFormError("");
                                 setSuccess(false);
                             }}
-                            className="text-sm text-amber-800 underline dark:text-amber-400"
+                            className="w-full whitespace-normal text-primary underline"
                         >
                             別のメールアドレスで申請する・再申請する
-                        </button>
+                        </Button>
                     </div>
                 ) : (
                     <>
                         <h1 className="text-center text-2xl font-semibold">パスワードの再設定</h1>
 
-                        <p className="mt-4 text-center text-sm leading-7 text-stone-600 dark:text-stone-400">
+                        <p className="text-center text-sm leading-7 text-muted-foreground">
                             登録したメールアドレスを入力してください。
                             パスワード再設定用のリンクをお送りします。
                         </p>
 
-                        <form onSubmit={handleSubmit} noValidate className="mt-8 space-y-5">
-                            <div>
-                                <label htmlFor="email" className="mb-2 block text-sm font-medium">
+                        <form onSubmit={handleSubmit} noValidate className="space-y-5">
+                            <Field.Root invalid={Boolean(emailError)}>
+                                <Field.Label className="mb-2 block text-sm font-medium">
                                     メールアドレス
-                                </label>
+                                </Field.Label>
 
-                                <input
+                                <Input
                                     id="email"
                                     name="email"
                                     type="email"
@@ -125,45 +132,42 @@ export default function ForgotPasswordPage() {
                                         setEmailError("");
                                         setFormError("");
                                     }}
-                                    aria-invalid={Boolean(emailError)}
-                                    aria-describedby={emailError ? "email-error" : undefined}
-                                    className="w-full rounded-lg border border-stone-300 bg-transparent px-3 py-3 outline-none focus:border-amber-700 dark:border-stone-700"
                                 />
 
                                 {emailError && (
-                                    <p
-                                        id="email-error"
-                                        role="alert"
-                                        className="mt-1 text-sm text-red-600"
-                                    >
+                                    <FieldError match role="alert">
                                         {emailError}
-                                    </p>
+                                    </FieldError>
                                 )}
-                            </div>
+                            </Field.Root>
 
                             {formError && (
-                                <p role="alert" className="text-sm text-red-600">
-                                    {formError}
-                                </p>
+                                <InlineNotice
+                                    compact
+                                    role="alert"
+                                    variant="error"
+                                    heading={formError}
+                                />
                             )}
 
-                            <button
+                            <Button
                                 type="submit"
-                                disabled={isSubmitting}
-                                className="w-full rounded-lg bg-amber-900 px-4 py-3 font-medium text-white hover:bg-amber-950 disabled:opacity-50"
+                                className="w-full"
+                                loading={isSubmitting}
+                                loadingLabel="送信中..."
                             >
-                                {isSubmitting ? "送信中..." : "再設定メールを送信する"}
-                            </button>
+                                再設定メールを送信する
+                            </Button>
                         </form>
                     </>
                 )}
 
-                <div className="mt-6 text-center text-sm">
-                    <Link href="/login" className="text-amber-800 underline dark:text-amber-400">
+                <div className="text-center text-sm">
+                    <Link href="/login" className="text-primary underline">
                         ログイン画面へ戻る
                     </Link>
                 </div>
-            </div>
+            </Card>
         </div>
     );
 }

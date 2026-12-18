@@ -1,10 +1,16 @@
 "use client";
 
+import { Field } from "@base-ui/react/field";
 import { Suspense, useRef, useState, type SubmitEvent } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { z } from "zod";
 
+import { Button } from "@/components/ui/button";
+import { Card } from "@/components/ui/card";
+import { FieldError } from "@/components/ui/field-error";
+import { InlineNotice } from "@/components/ui/inline-notice";
+import { PasswordInput } from "@/components/ui/password-input";
 import { authClient } from "@/lib/auth-client";
 
 const resetPasswordSchema = z.object({
@@ -17,7 +23,6 @@ function ResetPasswordForm() {
     const hasLinkError = searchParams.has("error");
 
     const [password, setPassword] = useState("");
-    const [showPassword, setShowPassword] = useState(false);
     const [isSubmitting, setIsSubmitting] = useState(false);
     const [invalidToken, setInvalidToken] = useState(false);
     const [passwordError, setPasswordError] = useState("");
@@ -77,30 +82,29 @@ function ResetPasswordForm() {
                 <Link href="/" className="text-3xl font-semibold">
                     Koyori
                 </Link>
-                <p className="mt-2 text-sm text-stone-600 dark:text-stone-400">
+                <p className="mt-2 text-sm text-muted-foreground">
                     あなたの一冊が、誰かの次の一冊に。
                 </p>
             </div>
 
-            <div className="rounded-2xl border border-stone-200 bg-white p-8 shadow-sm dark:border-stone-800 dark:bg-stone-900">
+            <Card className="gap-5">
                 {linkInvalid ? (
                     <div className="space-y-5 text-center">
                         <h1 className="text-2xl font-semibold">リンクを利用できません</h1>
 
-                        <p
-                            role="alert"
-                            className="text-sm leading-7 text-stone-600 dark:text-stone-400"
-                        >
+                        <p role="alert" className="text-sm leading-7 text-muted-foreground">
                             この再設定リンクは利用できません。
                             有効期限切れ、または使用済みの可能性があります。
                         </p>
 
-                        <Link
-                            href="/forgot-password"
-                            className="block rounded-lg bg-amber-900 px-4 py-3 font-medium text-white"
+                        <Button
+                            nativeButton={false}
+                            role="link"
+                            render={<Link href="/forgot-password" />}
+                            className="w-full"
                         >
                             再設定メールを申請する
-                        </Link>
+                        </Button>
                     </div>
                 ) : (
                     <>
@@ -108,98 +112,73 @@ function ResetPasswordForm() {
                             新しいパスワードの設定
                         </h1>
 
-                        <p className="mt-4 text-center text-sm text-stone-600 dark:text-stone-400">
+                        <p className="text-center text-sm text-muted-foreground">
                             新しいパスワードを12〜128文字で入力してください。
                         </p>
 
-                        <form onSubmit={handleSubmit} noValidate className="mt-8 space-y-5">
-                            <div>
-                                <label
-                                    htmlFor="password"
-                                    className="mb-2 block text-sm font-medium"
-                                >
+                        <form onSubmit={handleSubmit} noValidate className="space-y-5">
+                            <Field.Root invalid={Boolean(passwordError)}>
+                                <Field.Label className="mb-2 block text-sm font-medium">
                                     新しいパスワード
-                                </label>
+                                </Field.Label>
 
-                                <div className="relative">
-                                    <input
-                                        id="password"
-                                        name="password"
-                                        type={showPassword ? "text" : "password"}
-                                        autoComplete="new-password"
-                                        required
-                                        minLength={12}
-                                        maxLength={128}
-                                        value={password}
-                                        disabled={isSubmitting}
-                                        onChange={(event) => {
-                                            setPassword(event.target.value);
-                                            setPasswordError("");
-                                            setFormError("");
-                                        }}
-                                        aria-invalid={Boolean(passwordError)}
-                                        aria-describedby={
-                                            passwordError ? "password-error" : undefined
-                                        }
-                                        className="w-full rounded-lg border border-stone-300 bg-transparent px-3 py-3 pr-16 outline-none focus:border-amber-700 dark:border-stone-700"
-                                    />
-
-                                    <button
-                                        type="button"
-                                        disabled={isSubmitting}
-                                        onClick={() => setShowPassword((prev) => !prev)}
-                                        aria-label={
-                                            showPassword
-                                                ? "パスワードを非表示にする"
-                                                : "パスワードを表示する"
-                                        }
-                                        className="absolute inset-y-0 right-3 text-sm text-stone-600 dark:text-stone-400"
-                                    >
-                                        {showPassword ? "非表示" : "表示"}
-                                    </button>
-                                </div>
+                                <PasswordInput
+                                    id="password"
+                                    name="password"
+                                    autoComplete="new-password"
+                                    required
+                                    minLength={12}
+                                    maxLength={128}
+                                    value={password}
+                                    disabled={isSubmitting}
+                                    onChange={(event) => {
+                                        setPassword(event.target.value);
+                                        setPasswordError("");
+                                        setFormError("");
+                                    }}
+                                />
 
                                 {passwordError && (
-                                    <p
-                                        id="password-error"
-                                        role="alert"
-                                        className="mt-1 text-sm text-red-600"
-                                    >
+                                    <FieldError match role="alert">
                                         {passwordError}
-                                    </p>
+                                    </FieldError>
                                 )}
-                            </div>
+                            </Field.Root>
 
                             {formError && (
-                                <p role="alert" className="text-sm text-red-600">
-                                    {formError}
-                                </p>
+                                <InlineNotice
+                                    compact
+                                    role="alert"
+                                    variant="error"
+                                    heading={formError}
+                                />
                             )}
 
-                            <button
+                            <Button
                                 type="submit"
-                                disabled={isSubmitting}
-                                className="w-full rounded-lg bg-amber-900 px-4 py-3 font-medium text-white hover:bg-amber-950 disabled:opacity-50"
+                                className="w-full"
+                                loading={isSubmitting}
+                                loadingLabel="変更中..."
                             >
-                                {isSubmitting ? "変更中..." : "パスワードを変更する"}
-                            </button>
+                                パスワードを変更する
+                            </Button>
                         </form>
                     </>
                 )}
 
-                <div className="mt-6 text-center text-sm">
-                    <Link href="/login" className="text-amber-800 underline dark:text-amber-400">
+                <div className="text-center text-sm">
+                    <Link href="/login" className="text-primary underline">
                         ログイン画面へ戻る
                     </Link>
                 </div>
-            </div>
+            </Card>
         </div>
     );
 }
 
 export default function ResetPasswordPage() {
     return (
-        <Suspense fallback={<div>リンクを確認しています...</div>}>
+        <Suspense fallback={<div role="status">リンクを確認しています...</div>}>
             <ResetPasswordForm />
         </Suspense>
     );
