@@ -3,7 +3,7 @@ import { cn } from "cn";
 import { CheckIcon, CircleAlertIcon, InfoIcon } from "lucide-react";
 import type { ComponentProps, ReactNode } from "react";
 
-const noticeVariants = cva("flex min-w-0 flex-col gap-2 rounded-md p-4 wrap-anywhere", {
+const noticeVariants = cva("flex min-w-0 flex-col gap-2 rounded-md wrap-anywhere", {
     variants: {
         variant: {
             success: "bg-success-background text-success",
@@ -24,28 +24,46 @@ const noticeIcons = {
 type InlineNoticeProps = ComponentProps<"div"> & {
     variant?: keyof typeof noticeIcons;
     heading: ReactNode;
+    compact?: boolean;
 };
 
 function InlineNotice({
     variant = "neutral",
     heading,
+    compact = false,
     children,
     className,
     ...props
 }: InlineNoticeProps) {
     const Icon = noticeIcons[variant];
 
+    const hasChildren = children != null && typeof children !== "boolean" && children !== "";
+
     return (
         <div
             {...props}
             data-slot="inline-notice"
-            className={cn(noticeVariants({ variant }), className)}
+            className={cn(noticeVariants({ variant }), compact ? "p-3" : "p-4", className)}
         >
-            <div className="flex items-start gap-2 text-(length:--text-body) leading-(--leading-label) font-bold">
-                <Icon aria-hidden="true" className="mt-0.5 size-5 shrink-0 text-muted-foreground" />
+            <div
+                className={cn(
+                    "flex items-start gap-2 leading-(--leading-label)",
+                    compact
+                        ? "text-(length:--text-small) font-medium"
+                        : "text-(length:--text-body) font-bold",
+                )}
+            >
+                <Icon
+                    aria-hidden="true"
+                    className={cn(
+                        "shrink-0 text-muted-foreground",
+                        // 複数行でも先頭行の中央にアイコンを揃える。
+                        compact ? "size-4 mt-[calc((1lh-1rem)/2)]" : "mt-0.5 size-5",
+                    )}
+                />
                 <div className="min-w-0">{heading}</div>
             </div>
-            {children == null ? null : (
+            {hasChildren && (
                 <div className="text-(length:--text-small) leading-(--leading-label)">
                     {children}
                 </div>
