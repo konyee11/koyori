@@ -3,6 +3,8 @@ import { eq } from "drizzle-orm";
 import { db } from "@/db/client";
 import { user } from "@/db/auth-schema";
 
+import { InvalidOnboardingStatusError } from "@/features/onboarding/errors";
+
 export async function skipOnboardingStep1(userId: string): Promise<void> {
     await db.transaction(async (tx) => {
         // 本人のUser行をロックして現在状態を確認
@@ -16,7 +18,7 @@ export async function skipOnboardingStep1(userId: string): Promise<void> {
 
         // STEP 1以外からのスキップは禁止
         if (!currentUser || currentUser.onboardingStatus !== "step1") {
-            throw new Error("INVALID_ONBOARDING_STATUS");
+            throw new InvalidOnboardingStatusError();
         }
 
         // STEP 2を省略して初回設定を完了

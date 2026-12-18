@@ -9,6 +9,8 @@ import { skipOnboardingStep1 } from "@/features/onboarding/services/skip-step1";
 import { Client } from "pg";
 import { validateLocalDatabaseUrl } from "@/db/connection-guard.mts";
 
+import { InvalidOnboardingStatusError } from "@/features/onboarding/errors";
+
 const databaseUrl = validateLocalDatabaseUrl(process.env.DATABASE_URL, "koyori_test");
 
 describe("skipOnboardingStep1", () => {
@@ -57,7 +59,7 @@ describe("skipOnboardingStep1", () => {
         });
 
         // スキップ処理が拒否されることを確認
-        await expect(skipOnboardingStep1(id)).rejects.toThrow("INVALID_ONBOARDING_STATUS");
+        await expect(skipOnboardingStep1(id)).rejects.toThrow(InvalidOnboardingStatusError);
 
         // DBの状態が変更されていないことを確認
         const [currentUser] = await db
@@ -74,7 +76,7 @@ describe("skipOnboardingStep1", () => {
         const nonExistentUserId = `issue9-${randomUUID()}`;
 
         await expect(skipOnboardingStep1(nonExistentUserId)).rejects.toThrow(
-            "INVALID_ONBOARDING_STATUS",
+            InvalidOnboardingStatusError,
         );
 
         const [result] = await db
@@ -112,7 +114,7 @@ describe("skipOnboardingStep1", () => {
 
         expect(failures[0]).toMatchObject({
             status: "rejected",
-            reason: new Error("INVALID_ONBOARDING_STATUS"),
+            reason: expect.any(InvalidOnboardingStatusError),
         });
 
         // 最終的なDBの状態を確認

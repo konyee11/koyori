@@ -20,7 +20,7 @@ export function SkipStep1Button() {
             const result = await skipOnboardingStep1Action();
 
             if (!result.success) {
-                setErrorMessage(result.message);
+                setErrorMessage(result.error.message);
                 return;
             }
 
