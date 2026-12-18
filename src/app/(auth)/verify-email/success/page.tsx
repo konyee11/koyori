@@ -1,5 +1,8 @@
 import Link from "next/link";
 
+import { Button } from "@/components/ui/button";
+import { Card } from "@/components/ui/card";
+
 export const instant = false;
 
 type PageProps = {
@@ -18,33 +21,35 @@ export default async function VerifyEmailResultPage({ searchParams }: PageProps)
                 <Link href="/" className="text-3xl font-semibold">
                     Koyori
                 </Link>
-                <p className="mt-2 text-sm text-stone-600 dark:text-stone-400">
+                <p className="mt-2 text-sm text-muted-foreground">
                     あなたの一冊が、誰かの次の一冊に。
                 </p>
             </div>
 
-            <div className="rounded-2xl border border-stone-200 bg-white p-8 text-center shadow-sm dark:border-stone-800 dark:bg-stone-900">
+            <Card className="gap-5 text-center">
                 {hasError ? (
                     <>
                         <h1 className="text-2xl font-semibold">認証できませんでした</h1>
 
-                        <p className="mt-4 text-sm leading-7 text-stone-600 dark:text-stone-400">
+                        <p className="text-sm leading-7 text-muted-foreground">
                             この認証リンクは利用できません。
                             リンクが無効、または有効期限が切れている可能性があります。
                         </p>
 
-                        <Link
-                            href="/verify-email"
-                            className="mt-8 block rounded-lg bg-amber-900 px-4 py-3 font-medium text-white"
+                        <Button
+                            nativeButton={false}
+                            role="link"
+                            render={<Link href="/verify-email" />}
+                            className="w-full"
                         >
                             認証メールを再送する
-                        </Link>
+                        </Button>
                     </>
                 ) : (
                     <>
                         <h1 className="text-2xl font-semibold">メール認証の確認</h1>
 
-                        <p className="mt-4 text-sm leading-7 text-stone-600 dark:text-stone-400">
+                        <p className="text-sm leading-7 text-muted-foreground">
                             認証メールのリンクからアクセスした方は、
                             ログインしてKoyoriをご利用ください。
                         </p>
@@ -53,11 +58,11 @@ export default async function VerifyEmailResultPage({ searchParams }: PageProps)
 
                 <Link
                     href="/login"
-                    className="mt-6 inline-block text-sm font-medium text-amber-800 underline dark:text-amber-400"
+                    className="inline-block text-sm font-medium text-primary underline"
                 >
                     ログインする
                 </Link>
-            </div>
+            </Card>
         </div>
     );
 }
