@@ -64,7 +64,7 @@ KoyoriのDB設計の核心は、**「手紙」「配信履歴」「読書記録�
 | `ReadingRecord`                    | ユーザーが現在その本を読みたい／読了済みか | 同じユーザー・本の現在の記録は最大1件          |
 | `Feedback`                         | 読了後に送信した感想                       | 読書記録の削除だけでは感想を削除しない         |
 
-**11種類の主要業務エンティティ**：`User`、`Book`、`Letter`、`DeliveryBatch`、`ReceivedLetter`、`ReadingRecord`、`Feedback`、`Notification`、`ProfileBook`、`Block`、`DailyUsage`。Better Authが必要とする認証用物理テーブルは別扱い。**退会時の再認証試行制限に専用の補助テーブル`account_deletion_rate_limits`を1つ追加**する。これは主要11エンティティとは別の**運用・セキュリティ補助表**として数え、主要エンティティの件数や関係を変更しない。独立した`Profile`は作らない。
+**11種類の主要業務エンティティ**：`User`、`Book`、`Letter`、`DeliveryBatch`、`ReceivedLetter`、`ReadingRecord`、`Feedback`、`Notification`、`ProfileBook`、`Block`、`DailyUsage`。Better Authが必要とする認証用物理テーブルは別扱い。退会再認証の`account_deletion_rate_limits`と書籍GETの`book_api_rate_limits`は、主要11エンティティとは別の**運用・セキュリティ補助表**とする。独立した`Profile`は作らない。
 
 **主要エンティティの役割一覧**
 
@@ -215,7 +215,7 @@ erDiagram
 - `FEEDBACK`は送信済みの感想のみを表し、`status`は設けない。`FEEDBACK.reading_record_id` と `NOTIFICATION.actor_user_id` は削除・退会後にNULLになり得る。
 - `NOTIFICATION.created_at`は通知作成日時で、`read_at`とは別。通知の発生元が退会した場合は`actor_user_id`だけNULL化する。
 - `PROFILE_BOOK` の参照先はユーザー本人の読了記録でなければならない（外部キーだけでは読了ステータスを保証できない）。
-- 本図は**`DeliveryBatch`を含む11種類の主要業務エンティティ**を表す。`User`はBetter Auth標準`user`と共通の実テーブルであり、独立`Profile`は設けない。`bio`は追加フィールドとする。`session`・`account`・`verification`等の認証用テーブル、**退会再認証用補助テーブル`account_deletion_rate_limits`（後述）**はこの11種類に含めない。補助表は`user_id`でUserを参照し、退会時にCASCADE削除する。
+- 本図は**`DeliveryBatch`を含む11種類の主要業務エンティティ**を表す。`User`はBetter Auth標準`user`と共通の実テーブルであり、独立`Profile`は設けない。`bio`は追加フィールドとする。`session`・`account`・`verification`等の認証用テーブル、退会再認証用の`account_deletion_rate_limits`と書籍GET用の`book_api_rate_limits`はこの11種類に含めない。補助表は`user_id`でUserを参照し、退会時にCASCADE削除する。
 - `DAILY_USAGE.received_count`・`already_read_refund_count`等の**旧日次受信カウンターは採用しない**。受信組の日次1組制限は`DeliveryBatch.started_at`から算出したJST日付の式UNIQUEインデックスで保証する。`DailyUsage`は日次の手紙公開3通制限の管理を維持する。
 - 図中のカラムは関係を説明する**抜粋**であり、全カラム定義ではない。ただし`Letter`の10カラム、`DeliveryBatch`の3カラム、`ReceivedLetter`の8カラムは確定範囲を列挙した。図上の`int slot_number`は実際には`SMALLINT`型を使う。
 
@@ -245,6 +245,7 @@ erDiagram
 | `Block`                                  | `(blocker_user_id, blocked_user_id)`複合PK、`CHECK (blocker_user_id <> blocked_user_id)`、両User FKで退会時CASCADE                                                                   | ブロックの重複・自己ブロックを防ぎ、退会時に不要な関係を削除                                                   |
 | `DailyUsage`                             | `PRIMARY KEY (user_id, usage_date)`、`CHECK (published_count BETWEEN 0 AND 3)`。旧・受信日次カウンターは使用しない                                                                   | JST日付の公開数3通上限。受信組の開始上限は`DeliveryBatch`で別に保証する                                        |
 | `account_deletion_rate_limits`（補助表） | `user_id` PK/FK CASCADE、`attempt_count` CHECK 1〜5                                                                                                                                  | 本人の再認証試行枠。300秒固定窓はサービスとTxで制御                                                            |
+| `book_api_rate_limits`（補助表）         | `user_id` PK/FK CASCADE                                                                                                                                                              | 書籍検索・詳細GETで共用する本人の試行枠。60秒固定窓はDBの原子的な更新で制御（第4.4節）                         |
 
 ### 2.4 複合FKの参照関係（横断確認）
 
@@ -432,6 +433,20 @@ Google Books API v1を**書籍検索・書誌表示の単独取得元として�
 - STEP 1は読了記録1冊以上の全件登録成功と`onboarding_status = 'step2'`を同一トランザクションで確定し、失敗時は`step1`に留める。通常画面ではオンボーディング進捗に変更を加えない。
 - 通信断などで結果が不明なときは登録済み状態を再照会する。重複した読書記録の作成を防ぐことと、リクエスト単位で必ず同じ成功結果を返すことは区別する。新たなカラム・専用テーブルは追加しない。
 - **実装検証事項**：Bookの取得・作成に用いる競合安全なSQL、ロック順序、外部API障害時のエラー、保存直後の結果不明への対応、再試行時の返却形式はAPI設計と実DBテストで具体化する。
+
+### 4.4 書籍GETレート制限補助表（`book_api_rate_limits`）
+
+P05で、検索・詳細GET共通のカウンターを認証済み本人User IDごとに1行保持する。HTTP契約は[書籍API設計](api/03-books-reading-records.md)第10.4・10.7節、採用理由は[ADR-023](../adr/0023-book-api-rate-limits.md)に従う。
+
+| カラム              | 型            | NULL | 制約・用途                                   |
+| ------------------- | ------------- | ---- | -------------------------------------------- |
+| `user_id`           | `text`        | 不可 | PK。共有`user.id`へのFK、`ON DELETE CASCADE` |
+| `window_started_at` | `timestamptz` | 不可 | 現在の固定ウィンドウの開始時刻               |
+| `request_count`     | `integer`     | 不可 | 現在の固定ウィンドウで予約済みの回数。1〜30  |
+
+- 行がなければ現在時刻を開始時刻として1回目を記録する。開始時刻から60秒未満かつ30回未満なら同じ窓で1加算する。60秒以上経過していれば、開始時刻を更新し1回目として予約する。窓内で30回に達した後の拒否では時刻・回数を更新しない。
+- `user_id`の一意性を同期点とし、条件付きUPSERT等の原子的な更新で、行の新規作成・加算・窓の切り替えを競合安全に行う。同じユーザーの同時要求では、競合解決後の行を基準に許可を確定する。時間の比較にはDBの時刻を用いる。許可枠を確定した後にTx外でGoogle Booksを呼び、上流障害による枠の巻き戻しは行わない。
+- 実PostgreSQLで、別接続からの初回作成・上限到達・窓の切り替え、検索と詳細の枠共有、異なるユーザーの独立性、退会時のCASCADEと予約との競合を確認する。スキーマ追加と実DB検証はP05の後続実装で行う。
 
 ---
 
@@ -1067,6 +1082,7 @@ WHERE r.user_id = stale.user_id;
 | `Feedback`                                                        | 送信者または受信者が本人なら削除                      | 両User FK CASCADE、第7.1節                        |
 | `Notification`                                                    | 本人宛てを削除。本人発生の他人宛てはactor参照をNULL化 | 第7.2節                                           |
 | `Block`・`DailyUsage`・`account_deletion_rate_limits`             | 本人に属する行をCASCADE削除                           | 第9章・第10.1節                                   |
+| `book_api_rate_limits`                                            | 本人の書籍GETのカウンターをCASCADE削除                | 第4.4節                                           |
 | `Letter`                                                          | User削除に先行して匿名化。世代骨格・Book参照を維持    | 第5章、ADR-009                                    |
 | `Book`                                                            | 維持                                                  | 書籍は共有データ、第4.1節                         |
 
