@@ -56,3 +56,22 @@ export const DynamicStatus = meta.story({
         );
     },
 });
+
+export const Compact = meta.story({
+    render: () => (
+        <div className="grid w-full max-w-100 gap-4">
+            <InlineNotice
+                compact
+                variant="error"
+                role="alert"
+                heading="メールアドレスまたはパスワードが正しくありません。"
+            />
+            <InlineNotice
+                compact
+                variant="error"
+                className="max-w-64"
+                heading="サーバーに接続できませんでした。時間をおいてお試しください。"
+            />
+        </div>
+    ),
+});

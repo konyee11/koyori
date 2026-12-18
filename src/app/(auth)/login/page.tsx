@@ -1,9 +1,16 @@
 "use client";
 
+import { Field } from "@base-ui/react/field";
 import { useRef, useState, type SubmitEvent } from "react";
 import Link from "next/link";
 import { z } from "zod";
 
+import { Button } from "@/components/ui/button";
+import { Card } from "@/components/ui/card";
+import { FieldError } from "@/components/ui/field-error";
+import { InlineNotice } from "@/components/ui/inline-notice";
+import { Input } from "@/components/ui/input";
+import { PasswordInput } from "@/components/ui/password-input";
 import { authClient } from "@/lib/auth-client";
 
 const loginSchema = z.object({
@@ -20,7 +27,6 @@ type FormErrors = {
 export default function LoginPage() {
     const [email, setEmail] = useState("");
     const [password, setPassword] = useState("");
-    const [showPassword, setShowPassword] = useState(false);
 
     const [isSubmitting, setIsSubmitting] = useState(false);
     const [success, setSuccess] = useState(false);
@@ -101,20 +107,20 @@ export default function LoginPage() {
                 <Link href="/" className="text-3xl font-semibold">
                     Koyori
                 </Link>
-                <p className="mt-2 text-sm text-stone-600 dark:text-stone-400">
+                <p className="mt-2 text-sm text-muted-foreground">
                     あなたの一冊が、誰かの次の一冊に。
                 </p>
             </div>
 
-            <div className="rounded-2xl border border-stone-200 bg-white p-8 shadow-sm dark:border-stone-800 dark:bg-stone-900">
+            <Card className="gap-6">
                 <h1 className="text-center text-2xl font-semibold">ログイン</h1>
 
-                <form onSubmit={handleSubmit} noValidate className="mt-8 space-y-5">
-                    <div>
-                        <label htmlFor="email" className="mb-2 block text-sm font-medium">
+                <form onSubmit={handleSubmit} noValidate className="space-y-5">
+                    <Field.Root invalid={Boolean(errors.email)}>
+                        <Field.Label className="mb-2 block text-sm font-medium">
                             メールアドレス
-                        </label>
-                        <input
+                        </Field.Label>
+                        <Input
                             id="email"
                             name="email"
                             type="email"
@@ -127,101 +133,85 @@ export default function LoginPage() {
                                 setErrors({});
                                 setEmailUnverified(false);
                             }}
-                            aria-invalid={Boolean(errors.email)}
-                            aria-describedby={errors.email ? "email-error" : undefined}
-                            className="w-full rounded-lg border border-stone-300 bg-transparent px-3 py-3 outline-none focus:border-amber-700 dark:border-stone-700"
                         />
                         {errors.email && (
-                            <p id="email-error" role="alert" className="mt-1 text-sm text-red-600">
+                            <FieldError match role="alert">
                                 {errors.email}
-                            </p>
+                            </FieldError>
                         )}
-                    </div>
+                    </Field.Root>
 
-                    <div>
-                        <label htmlFor="password" className="mb-2 block text-sm font-medium">
+                    <Field.Root invalid={Boolean(errors.password)}>
+                        <Field.Label className="mb-2 block text-sm font-medium">
                             パスワード
-                        </label>
-                        <div className="relative">
-                            <input
-                                id="password"
-                                name="password"
-                                type={showPassword ? "text" : "password"}
-                                autoComplete="current-password"
-                                required
-                                value={password}
-                                disabled={isSubmitting || success}
-                                onChange={(event) => {
-                                    setPassword(event.target.value);
-                                    setErrors({});
-                                    setEmailUnverified(false);
-                                }}
-                                aria-invalid={Boolean(errors.password)}
-                                className="w-full rounded-lg border border-stone-300 bg-transparent px-3 py-3 pr-16 outline-none focus:border-amber-700 dark:border-stone-700"
-                            />
-                            <button
-                                type="button"
-                                onClick={() => setShowPassword((prev) => !prev)}
-                                disabled={isSubmitting || success}
-                                aria-label={
-                                    showPassword
-                                        ? "パスワードを非表示にする"
-                                        : "パスワードを表示する"
-                                }
-                                className="absolute inset-y-0 right-3 text-sm text-stone-600 dark:text-stone-400"
-                            >
-                                {showPassword ? "非表示" : "表示"}
-                            </button>
-                        </div>
+                        </Field.Label>
+                        <PasswordInput
+                            id="password"
+                            name="password"
+                            autoComplete="current-password"
+                            required
+                            value={password}
+                            disabled={isSubmitting || success}
+                            onChange={(event) => {
+                                setPassword(event.target.value);
+                                setErrors({});
+                                setEmailUnverified(false);
+                            }}
+                        />
                         {errors.password && (
-                            <p role="alert" className="mt-1 text-sm text-red-600">
+                            <FieldError match role="alert">
                                 {errors.password}
-                            </p>
+                            </FieldError>
                         )}
-                    </div>
+                    </Field.Root>
 
                     {errors.form && (
-                        <div role="alert" className="text-sm text-red-600">
-                            <p>{errors.form}</p>
+                        <InlineNotice
+                            compact={!emailUnverified}
+                            role="alert"
+                            variant="error"
+                            heading={errors.form}
+                        >
                             {emailUnverified && (
-                                <Link href="/verify-email" className="mt-2 inline-block underline">
+                                <Link href="/verify-email" className="inline-block underline">
                                     認証メールを再送する
                                 </Link>
                             )}
-                        </div>
+                        </InlineNotice>
                     )}
 
                     {success && (
-                        <p role="status" className="text-sm text-green-700 dark:text-green-400">
-                            ログインに成功しました。 画面を移動しています。
-                        </p>
+                        <InlineNotice
+                            role="status"
+                            variant="success"
+                            heading="ログインに成功しました。画面を移動しています。"
+                        />
                     )}
 
-                    <button
+                    <Button
                         type="submit"
-                        disabled={isSubmitting || success}
-                        className="w-full rounded-lg bg-amber-900 px-4 py-3 font-medium text-white hover:bg-amber-950 disabled:opacity-50"
+                        className="w-full"
+                        disabled={success}
+                        loading={isSubmitting}
+                        loadingLabel="ログイン中..."
                     >
-                        {isSubmitting ? "ログイン中..." : "ログイン"}
-                    </button>
+                        ログイン
+                    </Button>
                 </form>
 
-                <div className="mt-6 space-y-4 text-center text-sm">
-                    <Link
-                        href="/forgot-password"
-                        className="block text-amber-800 underline dark:text-amber-400"
-                    >
+                <div className="space-y-4 text-center text-sm">
+                    <Link href="/forgot-password" className="block text-primary underline">
                         パスワードをお忘れですか？
                     </Link>
 
-                    <p className="text-stone-600 dark:text-stone-400">
+                    <p className="text-muted-foreground">
                         アカウントをお持ちでない方は{" "}
                         <Link href="/signup" className="font-medium underline">
                             新規登録
                         </Link>
                     </p>
                 </div>
-            </div>
+            </Card>
         </div>
     );
 }

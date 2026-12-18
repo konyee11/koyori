@@ -1,10 +1,17 @@
 "use client";
 
+import { Field } from "@base-ui/react/field";
 import { useRef, useState, type SubmitEvent } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { z } from "zod";
 
+import { Button } from "@/components/ui/button";
+import { Card } from "@/components/ui/card";
+import { FieldError } from "@/components/ui/field-error";
+import { InlineNotice } from "@/components/ui/inline-notice";
+import { Input } from "@/components/ui/input";
+import { PasswordInput } from "@/components/ui/password-input";
 import { authClient } from "@/lib/auth-client";
 import { usernameSchema } from "@/features/auth/schemas/username";
 
@@ -28,8 +35,8 @@ export default function SignupPage() {
     const [email, setEmail] = useState("");
     const [password, setPassword] = useState("");
 
-    const [showPassword, setShowPassword] = useState(false);
     const [isSubmitting, setIsSubmitting] = useState(false);
+    const [success, setSuccess] = useState(false);
     const [errors, setErrors] = useState<FormErrors>({});
 
     const submittingRef = useRef(false);
@@ -37,7 +44,7 @@ export default function SignupPage() {
     async function handleSubmit(event: SubmitEvent<HTMLFormElement>) {
         event.preventDefault();
 
-        if (submittingRef.current) return;
+        if (submittingRef.current || success) return;
 
         const result = signupSchema.safeParse({
             name,
@@ -80,23 +87,31 @@ export default function SignupPage() {
                 });
                 return;
             }
-
-            // 登録後の案内画面で送信先を表示するために保存する。
-            // 認証トークンやパスワードは保存しない。
-            try {
-                sessionStorage.setItem("koyori:signup-email", result.data.email);
-            } catch {
-                // ストレージが利用できなくても登録処理は成功している。
-            }
-
-            router.push("/verify-email");
         } catch {
             setErrors({
                 form: "通信エラーが発生しました。登録状況を確認してください。",
             });
+            return;
         } finally {
             submittingRef.current = false;
             setIsSubmitting(false);
+        }
+
+        setSuccess(true);
+        setPassword("");
+
+        // 登録後の案内画面で送信先を表示するために保存する。
+        // 認証トークンやパスワードは保存しない。
+        try {
+            sessionStorage.setItem("koyori:signup-email", result.data.email);
+        } catch {
+            // ストレージが利用できなくても登録処理は成功している。
+        }
+
+        try {
+            router.push("/verify-email");
+        } catch {
+            // 登録は成功済み。自動遷移できない場合は案内内のリンクから進める。
         }
     }
 
@@ -106,20 +121,20 @@ export default function SignupPage() {
                 <Link href="/" className="text-3xl font-semibold tracking-wide">
                     Koyori
                 </Link>
-                <p className="mt-2 text-sm text-stone-600 dark:text-stone-400">
+                <p className="mt-2 text-sm text-muted-foreground">
                     あなたの一冊が、誰かの次の一冊に。
                 </p>
             </div>
 
-            <div className="rounded-2xl border border-stone-200 bg-white p-8 shadow-sm dark:border-stone-800 dark:bg-stone-900">
+            <Card className="gap-6">
                 <h1 className="text-center text-2xl font-semibold">新規登録</h1>
 
-                <form onSubmit={handleSubmit} noValidate className="mt-8 space-y-5">
-                    <div>
-                        <label htmlFor="name" className="mb-2 block text-sm font-medium">
+                <form onSubmit={handleSubmit} noValidate className="space-y-5">
+                    <Field.Root invalid={Boolean(errors.name)}>
+                        <Field.Label className="mb-2 block text-sm font-medium">
                             ユーザー名
-                        </label>
-                        <input
+                        </Field.Label>
+                        <Input
                             id="name"
                             name="name"
                             type="text"
@@ -130,24 +145,21 @@ export default function SignupPage() {
                                 setName(event.target.value);
                                 setErrors((prev) => ({ ...prev, name: undefined }));
                             }}
-                            aria-invalid={Boolean(errors.name)}
-                            aria-describedby={errors.name ? "name-error" : undefined}
-                            disabled={isSubmitting}
-                            className="w-full rounded-lg border border-stone-300 bg-transparent px-3 py-3 outline-none focus:border-amber-700 dark:border-stone-700"
+                            disabled={isSubmitting || success}
                             placeholder="2〜30文字"
                         />
                         {errors.name && (
-                            <p id="name-error" role="alert" className="mt-1 text-sm text-red-600">
+                            <FieldError match role="alert">
                                 {errors.name}
-                            </p>
+                            </FieldError>
                         )}
-                    </div>
+                    </Field.Root>
 
-                    <div>
-                        <label htmlFor="email" className="mb-2 block text-sm font-medium">
+                    <Field.Root invalid={Boolean(errors.email)}>
+                        <Field.Label className="mb-2 block text-sm font-medium">
                             メールアドレス
-                        </label>
-                        <input
+                        </Field.Label>
+                        <Input
                             id="email"
                             name="email"
                             type="email"
@@ -158,91 +170,79 @@ export default function SignupPage() {
                                 setEmail(event.target.value);
                                 setErrors((prev) => ({ ...prev, email: undefined }));
                             }}
-                            aria-invalid={Boolean(errors.email)}
-                            aria-describedby={errors.email ? "email-error" : undefined}
-                            disabled={isSubmitting}
-                            className="w-full rounded-lg border border-stone-300 bg-transparent px-3 py-3 outline-none focus:border-amber-700 dark:border-stone-700"
+                            disabled={isSubmitting || success}
                             placeholder="you@example.com"
                         />
                         {errors.email && (
-                            <p id="email-error" role="alert" className="mt-1 text-sm text-red-600">
+                            <FieldError match role="alert">
                                 {errors.email}
-                            </p>
+                            </FieldError>
                         )}
-                    </div>
+                    </Field.Root>
 
-                    <div>
-                        <label htmlFor="password" className="mb-2 block text-sm font-medium">
+                    <Field.Root invalid={Boolean(errors.password)}>
+                        <Field.Label className="mb-2 block text-sm font-medium">
                             パスワード
-                        </label>
-                        <div className="relative">
-                            <input
-                                id="password"
-                                name="password"
-                                type={showPassword ? "text" : "password"}
-                                autoComplete="new-password"
-                                required
-                                value={password}
-                                onChange={(event) => {
-                                    setPassword(event.target.value);
-                                    setErrors((prev) => ({
-                                        ...prev,
-                                        password: undefined,
-                                    }));
-                                }}
-                                aria-invalid={Boolean(errors.password)}
-                                aria-describedby={errors.password ? "password-error" : undefined}
-                                disabled={isSubmitting}
-                                className="w-full rounded-lg border border-stone-300 bg-transparent px-3 py-3 pr-16 outline-none focus:border-amber-700 dark:border-stone-700"
-                                placeholder="12〜128文字"
-                            />
-                            <button
-                                type="button"
-                                onClick={() => setShowPassword((prev) => !prev)}
-                                disabled={isSubmitting}
-                                aria-label={
-                                    showPassword
-                                        ? "パスワードを非表示にする"
-                                        : "パスワードを表示する"
-                                }
-                                className="absolute inset-y-0 right-3 text-sm text-stone-600 hover:underline dark:text-stone-400"
-                            >
-                                {showPassword ? "非表示" : "表示"}
-                            </button>
-                        </div>
+                        </Field.Label>
+                        <PasswordInput
+                            id="password"
+                            name="password"
+                            autoComplete="new-password"
+                            required
+                            value={password}
+                            onChange={(event) => {
+                                setPassword(event.target.value);
+                                setErrors((prev) => ({
+                                    ...prev,
+                                    password: undefined,
+                                }));
+                            }}
+                            disabled={isSubmitting || success}
+                            placeholder="12〜128文字"
+                        />
                         {errors.password && (
-                            <p
-                                id="password-error"
-                                role="alert"
-                                className="mt-1 text-sm text-red-600"
-                            >
+                            <FieldError match role="alert">
                                 {errors.password}
-                            </p>
+                            </FieldError>
                         )}
-                    </div>
+                    </Field.Root>
 
                     {errors.form && (
-                        <p role="alert" className="text-sm text-red-600">
-                            {errors.form}
-                        </p>
+                        <InlineNotice compact role="alert" variant="error" heading={errors.form} />
                     )}
 
-                    <button
+                    {success && (
+                        <InlineNotice
+                            role="status"
+                            variant="success"
+                            heading="登録を受け付けました。"
+                        >
+                            自動で移動しない場合は、
+                            <a href="/verify-email" className="underline">
+                                メール認証の案内画面
+                            </a>
+                            へお進みください。
+                        </InlineNotice>
+                    )}
+
+                    <Button
                         type="submit"
-                        disabled={isSubmitting}
-                        className="w-full rounded-lg bg-amber-900 px-4 py-3 font-medium text-white hover:bg-amber-950 disabled:cursor-not-allowed disabled:opacity-50"
+                        className="w-full"
+                        disabled={success}
+                        loading={isSubmitting}
+                        loadingLabel="登録中..."
                     >
-                        {isSubmitting ? "登録中..." : "新規登録する"}
-                    </button>
+                        新規登録する
+                    </Button>
                 </form>
 
-                <p className="mt-6 text-center text-sm text-stone-600 dark:text-stone-400">
+                <p className="text-center text-sm text-muted-foreground">
                     すでにアカウントをお持ちですか？{" "}
                     <Link href="/login" className="font-medium underline">
                         ログイン
                     </Link>
                 </p>
-            </div>
+            </Card>
         </div>
     );
 }
