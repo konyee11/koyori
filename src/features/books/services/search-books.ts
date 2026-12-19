@@ -54,7 +54,9 @@ export async function searchBooks(input: SearchBooksInput): Promise<BookSearchRe
     const nextIndex = input.startIndex + 10;
 
     const nextStartIndex =
-        rawItems.length > 0 && nextIndex < parsed.data.totalItems ? nextIndex : null;
+        rawItems.length > 0 && nextIndex < parsed.data.totalItems && nextIndex <= 190
+            ? nextIndex
+            : null;
 
     return {
         items,

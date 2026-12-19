@@ -164,4 +164,55 @@ describe("searchBooks", () => {
         expect(result.items[9].googleVolumeId).toBe("book-9");
         expect(result.nextStartIndex).toBe(10);
     });
+
+    it.each([
+        [180, 190],
+        [190, null],
+    ])("現在位置が%iの場合、次の取得位置は%sになる", async (startIndex, expected) => {
+        requestMock.mockResolvedValue({
+            totalItems: 300,
+            items: [
+                {
+                    id: "book-123",
+                    volumeInfo: {
+                        title: "テスト書籍",
+                    },
+                },
+            ],
+        });
+
+        const result = await searchBooks({
+            query: "テスト",
+            startIndex,
+        });
+
+        expect(result.nextStartIndex).toBe(expected);
+    });
+
+    it("不正なVolumeIDは除外する", async () => {
+        requestMock.mockResolvedValue({
+            totalItems: 50,
+            items: [
+                {
+                    id: "book-123",
+                    volumeInfo: {
+                        title: "正常なVolumeID",
+                    },
+                },
+                {
+                    id: "book/123",
+                    volumeInfo: {
+                        title: "不正なVolumeID",
+                    },
+                },
+            ],
+        });
+
+        const result = await searchBooks({
+            query: "テスト",
+            startIndex: 0,
+        });
+
+        expect(result.items.map((item) => item.googleVolumeId)).toEqual(["book-123"]);
+    });
 });
