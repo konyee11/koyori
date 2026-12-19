@@ -1,4 +1,4 @@
-type LocalDatabaseName = "koyori" | "koyori_test";
+type LocalDatabaseName = "koyori" | "koyori_test" | "koyori_e2e";
 
 type RemoteEnvironment = "preview" | "production";
 
@@ -70,6 +70,14 @@ export function validateLocalDatabaseUrl(
 export function getLocalTestDatabaseUrl(databaseUrl: string | undefined): string {
     const url = new URL(validateLocalDatabaseUrl(databaseUrl, "koyori"));
     url.pathname = "/koyori_test";
+    return url.toString();
+}
+
+export function validateE2eDatabaseUrl(databaseUrl: string | undefined): string {
+    const url = new URL(validateLocalDatabaseUrl(databaseUrl, "koyori_e2e"));
+    if (decodeURIComponent(url.username) !== "koyori_e2e") {
+        throw new Error("Invalid E2E database role");
+    }
     return url.toString();
 }
 

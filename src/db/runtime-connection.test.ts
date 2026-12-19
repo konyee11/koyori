@@ -4,6 +4,7 @@ import { resolveRuntimeDatabaseUrl } from "@/db/runtime-connection";
 const localUrls = {
     development: "postgres://sample:password@localhost:5432/koyori",
     test: "postgres://sample:password@localhost:5432/koyori_test",
+    e2e: "postgres://koyori_e2e:password@127.0.0.1:5432/koyori_e2e",
 };
 const neonUrls = {
     preview: {
@@ -30,6 +31,75 @@ const previewEnv = {
 };
 
 describe("resolveRuntimeDatabaseUrl", () => {
+    describe("E2Eモード", () => {
+        const e2eEnv = {
+            NODE_ENV: "production",
+            KOYORI_E2E: "1",
+            DATABASE_URL: localUrls.e2e,
+        };
+
+        it.each([localUrls.e2e, "postgresql://koyori_e2e:password@localhost/koyori_e2e"])(
+            "ローカルの専用DBとロールを許可する",
+            (databaseUrl) => {
+                expect(resolveRuntimeDatabaseUrl({ ...e2eEnv, DATABASE_URL: databaseUrl })).toBe(
+                    databaseUrl.replace("@localhost/", "@localhost:5432/"),
+                );
+            },
+        );
+
+        it.each([
+            ["開発DB", localUrls.e2e.replace(/\/koyori_e2e$/, "/koyori"), "Invalid pathname"],
+            [
+                "結合テストDB",
+                localUrls.e2e.replace(/\/koyori_e2e$/, "/koyori_test"),
+                "Invalid pathname",
+            ],
+            [
+                "別ロール",
+                localUrls.e2e.replace("koyori_e2e:", "sample:"),
+                "Invalid E2E database role",
+            ],
+            ["クラウドホスト", neonUrls.preview.pooled, "Invalid hostname"],
+            [
+                "リモート上書きパラメータ",
+                localUrls.e2e + "?host=example.com",
+                "Unexpected query parameter",
+            ],
+            ["URL未指定", undefined, "Database URL is required"],
+        ])("%sを拒否する", (_label, databaseUrl, message) => {
+            expect(() =>
+                resolveRuntimeDatabaseUrl({ ...e2eEnv, DATABASE_URL: databaseUrl }),
+            ).toThrow(message);
+        });
+
+        it.each(["", "0", "yes"])("不正なモード指定 %j を拒否する", (mode) => {
+            expect(() => resolveRuntimeDatabaseUrl({ ...e2eEnv, KOYORI_E2E: mode })).toThrow(
+                "Invalid KOYORI_E2E mode",
+            );
+        });
+
+        it.each([{ VERCEL: "1" }, { VERCEL_ENV: "preview" }, { VERCEL_ENV: "production" }])(
+            "Vercelの環境変数 %j と併用できない",
+            (vercelEnv) => {
+                expect(() => resolveRuntimeDatabaseUrl({ ...e2eEnv, ...vercelEnv })).toThrow(
+                    "E2E mode is forbidden on Vercel",
+                );
+            },
+        );
+
+        it("明示的なE2Eモードなしでは専用DBを拒否する", () => {
+            expect(() => resolveRuntimeDatabaseUrl({ ...e2eEnv, KOYORI_E2E: undefined })).toThrow(
+                "Invalid pathname",
+            );
+        });
+
+        it("E2EでもTLS検証の無効化を拒否する", () => {
+            expect(() =>
+                resolveRuntimeDatabaseUrl({ ...e2eEnv, NODE_TLS_REJECT_UNAUTHORIZED: "0" }),
+            ).toThrow("TLS certificate verification must not be disabled");
+        });
+    });
+
     describe("正常系", () => {
         it.each([
             {

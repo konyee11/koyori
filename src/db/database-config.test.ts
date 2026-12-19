@@ -21,6 +21,7 @@ const fileHosts = [
 ].join("\n");
 const localUrl = "postgresql://sample:sample-password@localhost:5432/koyori";
 const testUrl = "postgresql://sample:sample-password@localhost:5432/koyori_test";
+const e2eUrl = "postgresql://koyori_e2e:sample-password@127.0.0.1:5432/koyori_e2e";
 
 function mockConfigFiles(files: Record<string, string>) {
     readConfigFile.mockImplementation((path) => {
@@ -37,6 +38,9 @@ function stubConfigEnv(overrides: Partial<NodeJS.ProcessEnv> = {}) {
         ...process.env,
         KOYORI_MIGRATION_TARGET: undefined,
         KOYORI_CONFIRM_PRODUCTION_MIGRATION: undefined,
+        KOYORI_E2E: undefined,
+        VERCEL: undefined,
+        VERCEL_ENV: undefined,
         NODE_TLS_REJECT_UNAUTHORIZED: "1",
         DATABASE_URL: undefined,
         DATABASE_DIRECT_URL: undefined,
@@ -55,6 +59,40 @@ beforeEach(() => {
 
 afterEach(() => {
     vi.unstubAllGlobals();
+});
+
+describe("E2E用Drizzle Kit設定", () => {
+    it("専用ファイルのURLだけを使う", async () => {
+        stubConfigEnv({ KOYORI_E2E: "1", DATABASE_URL: localUrl });
+        mockConfigFiles({ ".env.e2e.local": `KOYORI_E2E_DATABASE_URL=${e2eUrl}` });
+
+        const { default: config } = await import("../../drizzle.e2e.config");
+
+        expect(config).toMatchObject({ dbCredentials: { url: e2eUrl } });
+        expect(readConfigFile).toHaveBeenCalledExactlyOnceWith(".env.e2e.local", "utf8");
+    });
+
+    it.each([
+        { overrides: {}, message: "Set KOYORI_E2E=1 for E2E migrations" },
+        {
+            overrides: { KOYORI_E2E: "1", VERCEL_ENV: "preview" },
+            message: "E2E is forbidden on Vercel",
+        },
+    ])("$messageの場合に設定ファイルを読む前に拒否する", async ({ overrides, message }) => {
+        stubConfigEnv(overrides);
+
+        await expect(import("../../drizzle.e2e.config")).rejects.toMatchObject({ message });
+        expect(readConfigFile).not.toHaveBeenCalled();
+    });
+
+    it("専用設定ファイルが別のローカルDBを指す場合は拒否する", async () => {
+        stubConfigEnv({ KOYORI_E2E: "1" });
+        mockConfigFiles({ ".env.e2e.local": `KOYORI_E2E_DATABASE_URL=${testUrl}` });
+
+        await expect(import("../../drizzle.e2e.config")).rejects.toMatchObject({
+            message: "Invalid pathname",
+        });
+    });
 });
 
 describe("クラウド用Drizzle Kit設定", () => {
