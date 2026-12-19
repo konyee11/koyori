@@ -100,6 +100,14 @@ pnpm exec drizzle-kit migrate --config=drizzle.config.ts
 pnpm exec drizzle-kit migrate --config=drizzle.test.config.ts
 ```
 
+### Local E2E
+
+[Playwright E2Eの準備](testing.md#playwright-e2e)に従ってローカルの `koyori_e2e` DBと同名の専用ロールを用意する。専用ロールで適用し、接続情報は `.env.e2e.local` の `KOYORI_E2E_DATABASE_URL` から読み込む。
+
+```bash
+KOYORI_E2E=1 pnpm exec drizzle-kit migrate --config=drizzle.e2e.config.ts
+```
+
 ### Preview
 
 ```bash

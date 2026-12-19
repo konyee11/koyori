@@ -13,7 +13,7 @@
 | GitHub Actions                 | 継続的な品質検証                                         | `main`へのPushとPRで型検査・Lint・フォーマット・単体・UI・実DB結合テスト・秘密情報検査を実行      |
 | Storybook                      | アプリと独立した部品の表示・状態・手動操作               | `pnpm storybook`、`pnpm build-storybook`。代表Storiesは実DB・認証の秘密情報に依存しない           |
 | React Testing Library + Vitest | 利用者の操作とUIの振る舞いの回帰                         | `pnpm test:ui`（jsdom）。Button・Dialogを対象                                                     |
-| Playwright                     | 実ブラウザ・サーバー・DBを通る主要E2Eフロー              | 導入予定                                                                                          |
+| Playwright                     | 実ブラウザ・サーバーを通るE2Eフロー                      | `pnpm test:e2e`（Chromium）。ログイン画面の表示と主要認証フローを検証                             |
 | Preview／Production相当環境    | 実外部サービス、アクセス保護、環境差、ビルド・監視・復旧 | [Issue #20](https://github.com/konyee11/koyori/issues/20)以降で整備・検証予定                     |
 
 [CI](../../.github/workflows/ci.yml)の `quality` ジョブは、ロックファイルを固定して依存関係を導入し、既存の品質チェック、`UI Test`ステップ（`pnpm test:ui`）、PostgreSQL 18の結合テストを実行する。ジョブごとに専用の `koyori_test` を用意し、一時的な接続設定を既存ガードに通したうえで、Drizzleのマイグレーションと結合テストを実行する。本番ビルド・主要E2Eは今後の拡張対象とする。
@@ -25,7 +25,7 @@ secret-scan ジョブは、PR・Pushで追加されたコミットのパッチ�
 - 単体は [vitest.config.mts](../../vitest.config.mts) で `src/**/*.test.ts` を実行する。
 - UIは [vitest.ui.config.mts](../../vitest.ui.config.mts) で `src/**/*.test.tsx` を実行する。[tests/ui/setup.ts](../../tests/ui/setup.ts) でjest-domのマッチャーを追加し、各テスト後に `cleanup` する。
 - 実DB結合は [vitest.integration.config.mts](../../vitest.integration.config.mts) で `tests/integration/**/*.test.ts` を実行する。
-- Storybookは `src/**/*.stories.tsx` を読み、アプリと同じ [globals.css](../../src/app/globals.css) で部品の表示・状態を確認する。UIテストは操作の回帰を検知する。実ブラウザ・サーバー・DBを通る操作は導入予定のPlaywright E2Eで検証する。
+- Storybookは `src/**/*.stories.tsx` を読み、アプリと同じ [globals.css](../../src/app/globals.css) で部品の表示・状態を確認する。UIテストは操作の回帰を検知する。実ブラウザ・サーバー・DBを通る操作はPlaywright E2Eで検証する。
 
 ### 依存関係の更新・監査
 
@@ -35,7 +35,7 @@ secret-scan ジョブは、PR・Pushで追加されたコミットのパッチ�
 
 ## テスト規約
 
-- 単体・UIテストとStoriesは対象コードの近くに置く。E2Eは`tests/e2e/`に配置する予定。
+- 単体・UIテストとStoriesは対象コードの近くに置く。E2Eは`tests/e2e/`に配置する。
 - 正常系・異常系・境界値・認証認可・競合から、失敗した場合の影響が大きいケースを優先する。テストケースの説明は日本語、識別子は英語とする。
 - 正式仕様に基づいてテストの期待値を決める。AIが失敗を隠すためにテストを削除・スキップしたり、期待値を無断で変更したりすることを禁止する。
 - 重要な業務ロジックではテスト先行を活用し、不具合修正では再現テストを優先する。全機能への厳格なTDDは求めない。
@@ -61,9 +61,29 @@ pnpm test:integration
 
 各テストは専用の行を作り、作成したIDに基づいて個別に削除する。競合は複数コネクションで検証し、ロック待機・解除後の結果や、エラー時のロールバックを確認する。
 
-## E2Eの導入方針
+## Playwright E2E
 
-E2E用DBは`koyori_e2e`として開発DB・結合テストDB・本番DBから分離する。導入後は認証、初回設定、複数アカウントでの推薦連鎖など、主要フローを日常的にChromiumで確認する。一般公開前とブラウザ関連の変更時はFirefox・WebKitでも検証する。
+初回はローカルPostgreSQLにE2E専用のデータベースとログインロールを作成する。ロールにクラスタの管理権限は付与しない。
+
+```bash
+docker compose --env-file .env.local exec db createuser -U koyori --pwprompt --no-superuser --no-createdb --no-createrole --no-inherit koyori_e2e
+docker compose --env-file .env.local exec db createdb -U koyori --owner=koyori_e2e --template=template0 koyori_e2e
+docker compose --env-file .env.local exec db psql -U koyori -d postgres -c 'REVOKE ALL ON DATABASE koyori_e2e FROM PUBLIC'
+```
+
+リポジトリ直下のGit管理外ファイル `.env.e2e.local` を権限 `600` で作り、`KOYORI_E2E_DATABASE_URL=postgresql://koyori_e2e:<URLエンコード済みパスワード>@127.0.0.1:5432/koyori_e2e` を設定する。URLは専用ファイルから読み、通常の `DATABASE_URL` は使わない。
+
+```bash
+KOYORI_E2E=1 pnpm exec drizzle-kit migrate --config=drizzle.e2e.config.ts
+PLAYWRIGHT_SKIP_BROWSER_GC=1 pnpm exec playwright install chromium
+pnpm test:e2e
+```
+
+Playwrightが `KOYORI_E2E=1` と `NODE_ENV=production` を設定し、`127.0.0.1:3100` でビルド済みのNext.jsを起動・終了する。ポートを空けてから実行する。接続ガードはローカルの `koyori_e2e` DB・専用ロールのみ許可する。認証シークレットは起動時に生成し、通常のdotenvファイルとシェルの外部サービス資格情報はサーバーに渡さない。E2EモードではResendへの送信を拒否する。
+
+Chromiumの1 workerで、保護画面の認証、実ログイン・ログアウト、初回設定への誘導とSTEP 1スキップを検証する。メール送信を避けるため、メール認証済みのテストアカウントを専用DBに準備する。各テストが作成したユーザー、関連するセッションとアカウント、レート制限のテスト行は終了後に削除する。認証状態はファイルへ保存せず、トレース・動画・スクリーンショットも既定で無効にする。認証状態の保存用 `playwright/.auth/`、テスト結果、レポートはGitの管理対象外とする。
+
+新規登録・メール認証・パスワード再設定のブラウザ検証と、Firefox・WebKitの確認は後続作業とする。
 
 ## UX再設計の検証（実装工程で実施）
 
