@@ -22,6 +22,13 @@
       "when": 1795481677255,
       "tag": "0002_brave_puppet_master",
       "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1797579545285,
+      "tag": "0003_book_api_rate_limits",
+      "breakpoints": true
     }
   ]
 }
