@@ -109,4 +109,17 @@ describe("getBook", () => {
             code: "NOT_FOUND",
         });
     });
+
+    it("不正なVolumeIDを含むGoogleの応答を拒否する", async () => {
+        requestMock.mockResolvedValue({
+            id: " book-123 ",
+            volumeInfo: {
+                title: "テスト書籍",
+            },
+        });
+
+        await expect(getBook({ googleVolumeId: "book-123" })).rejects.toMatchObject({
+            code: "INVALID_RESPONSE",
+        });
+    });
 });

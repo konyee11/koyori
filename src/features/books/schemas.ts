@@ -1,8 +1,15 @@
 import { z } from "zod";
 
+// 書籍のGoogleVolumeIdの検証用スキーマ
+export const googleVolumeIdSchema = z
+    .string()
+    .min(1)
+    .max(128)
+    .regex(/^[A-Za-z0-9_-]+$/);
+
 // 書籍1冊分のレスポンス
 export const googleVolumeSchema = z.object({
-    id: z.string().trim().min(1),
+    id: googleVolumeIdSchema,
 
     volumeInfo: z.object({
         title: z.string().trim().min(1),

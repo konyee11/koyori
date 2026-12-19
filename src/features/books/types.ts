@@ -18,3 +18,13 @@ export type BookDetail = BookSearchItem & {
     isbn13: string | null;
     descriptionText: string | null;
 };
+
+export type OwnReadingRecord =
+    | { readingStatus: null; readingRecordId: null }
+    | { readingStatus: "want_to_read" | "finished"; readingRecordId: string };
+
+export type BookSearchResponse = Omit<BookSearchResult, "items"> & {
+    items: Array<BookSearchItem & OwnReadingRecord>;
+};
+
+export type BookDetailResponse = BookDetail & OwnReadingRecord;
