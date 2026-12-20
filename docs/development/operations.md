@@ -32,18 +32,20 @@ R2・CDN・Sentryは導入予定。契約内容・保護機能・無料利用枠
 
 ## 3. 環境変数と秘密情報
 
-| 環境変数                    | 区分   | 用途・適用先                                                                           |
-| --------------------------- | ------ | -------------------------------------------------------------------------------------- |
-| `KOYORI_PREVIEW_DB_HOST`    | Config | Preview Neonの許可Directホスト名。Preview／Productionの両方に同じ基準値を設定する。    |
-| `KOYORI_PRODUCTION_DB_HOST` | Config | Production Neonの許可Directホスト名。Preview／Productionの両方に同じ基準値を設定する。 |
-| `DATABASE_URL`              | Secret | 各環境のNeonアプリ用Pooled接続URL。                                                    |
-| `BETTER_AUTH_SECRET`        | Secret | 各環境のBetter Authの署名等に使う秘密値。                                              |
-| `BETTER_AUTH_URL`           | Config | 各環境で認証リンク等の基準となる保護付きアプリURL。                                    |
-| `RESEND_API_KEY`            | Secret | 各環境のメール送信用キー。                                                             |
-| `RESEND_FROM_EMAIL`         | Config | 各環境で使用を許可された送信元。                                                       |
-| `GOOGLE_BOOKS_API_KEY`      | Secret | 各環境の書誌Serviceがサーバー側で使用するキー。                                        |
+| 環境変数                    | 区分   | 用途・適用先                                                                             |
+| --------------------------- | ------ | ---------------------------------------------------------------------------------------- |
+| `KOYORI_PREVIEW_DB_HOST`    | Config | Preview Neonの許可Directホスト名。Preview／Productionの両方に同じ基準値を設定する。      |
+| `KOYORI_PRODUCTION_DB_HOST` | Config | Production Neonの許可Directホスト名。Preview／Productionの両方に同じ基準値を設定する。   |
+| `DATABASE_URL`              | Secret | 各環境のNeonアプリ用Pooled接続URL。                                                      |
+| `BETTER_AUTH_SECRET`        | Secret | 各環境のBetter Authの署名等に使う秘密値。                                                |
+| `BETTER_AUTH_URL`           | Config | Productionで認証リンク等の基準となる保護付きアプリURL。Previewでは自動解決するため不要。 |
+| `RESEND_API_KEY`            | Secret | 各環境のメール送信用キー。                                                               |
+| `RESEND_FROM_EMAIL`         | Config | 各環境で使用を許可された送信元。                                                         |
+| `GOOGLE_BOOKS_API_KEY`      | Secret | 各環境の書誌Serviceがサーバー側で使用するキー。                                          |
 
-許可ホストの2値は接続URLから独立した共通の基準情報として管理する。残る6項目は対象環境の設定として管理し、資格情報は環境ごとに発行する。管理用Direct URLはローカルの移行設定に置き、Vercelに登録しない。
+許可ホストの2値は接続URLから独立した共通の基準情報として管理する。残る設定は対象環境ごとに管理し、資格情報は環境ごとに発行する。管理用Direct URLはローカルの移行設定に置き、Vercelに登録しない。
+
+Previewの認証基準URLはVercelのシステム環境変数 `VERCEL_BRANCH_URL` から `https://` 付きのURLを構築し、Better Authの `baseURL` に明示する。Vercelのシステム環境変数へのアクセスを有効にする。値が未設定または不正な場合は処理を停止する。旧Preview用の `BETTER_AUTH_URL` が残っていても優先しない。認証検証には当該ブランチのURLを使い、デプロイ固有URLでの認証は対象外とする。リクエスト由来のホスト名・任意のサブドメインの信頼は追加しない。Production、ローカル、E2Eの認証基準URLは従来どおり設定する。[Vercelのシステム環境変数](https://vercel.com/docs/environment-variables/system-environment-variables#vercel_branch_url)
 
 秘密情報を含むローカルファイルはGit管理対象外とし、権限を `600` にする。接続URL、秘密値、認証トークン、個人情報を文書・Issue・PR・ログに記録しない。
 
@@ -98,6 +100,14 @@ pnpm exec drizzle-kit migrate --config=drizzle.config.ts
 
 ```bash
 pnpm exec drizzle-kit migrate --config=drizzle.test.config.ts
+```
+
+### Local E2E
+
+[Playwright E2Eの準備](testing.md#playwright-e2e)に従ってローカルの `koyori_e2e` DBと同名の専用ロールを用意する。専用ロールで適用し、接続情報は `.env.e2e.local` の `KOYORI_E2E_DATABASE_URL` から読み込む。
+
+```bash
+KOYORI_E2E=1 pnpm exec drizzle-kit migrate --config=drizzle.e2e.config.ts
 ```
 
 ### Preview
@@ -189,7 +199,7 @@ DB書き込みとメール送信は無条件に自動再試行しない。COMMIT
 - Vercel実ランタイムでのDB接続障害・アイドル接続の異常切断。複数インスタンスでの接続上限・負荷、認証レート制限のIP取得・共有カウンターと競合。
 - 実NeonのTLS異常系、実通信でのチャネルバインディングの成立・必須化、COMMITの成否不明時の業務処理の復旧と安全な再試行。
 - Production本体の復元、Vercelを含む実切り替え、復旧所要時間。
-- Google BooksのVercel実ランタイム・アプリ画面との統合。書籍GETと画面・詳細な認証回帰は[実装計画のP05](../roadmap.md#p05認証画面書籍getと登録用の共通処理)を参照する。
+- Google BooksのVercel実ランタイム・アプリ画面との統合。書籍GETの検証と詳細な認証回帰は[実装計画のP05](../roadmap.md#p05認証画面書籍getと登録用の共通処理)、書籍検索・選択画面と両GETの接続は[P06](../roadmap.md#p06読了本登録初回設定読書管理基盤)を参照する。
 - 独自ドメイン認証と一般ユーザーへのメール配信。
 - [P15](../roadmap.md#p15一般公開判定公開)／[Issue #10](https://github.com/konyee11/koyori/issues/10)の一般公開判定。
 

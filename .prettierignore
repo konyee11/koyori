@@ -9,6 +9,9 @@ coverage/
 
 # Generated files
 drizzle/
+playwright/.auth/
+playwright-report/
+test-results/
 next-env.d.ts
 *.tsbuildinfo
 

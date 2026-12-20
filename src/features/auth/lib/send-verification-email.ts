@@ -9,6 +9,10 @@ export async function sendVerificationEmail({
     to,
     url,
 }: SendVerificationEmailParams): Promise<void> {
+    if (process.env.KOYORI_E2E === "1") {
+        throw new Error("Email sending is disabled in E2E mode");
+    }
+
     const apiKey = process.env.RESEND_API_KEY;
     const from = process.env.RESEND_FROM_EMAIL;
 

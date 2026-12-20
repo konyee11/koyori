@@ -113,13 +113,13 @@ type RegisterFinishedBooksInput = {
 - Issue #16ではReadingRecordの6カラム・3 UNIQUE・状態／日時CHECK・User／Book FK・マイグレーション・実DBテストを扱う。2026-11-28に[PR #22](https://github.com/konyee11/koyori/pull/22)のmain反映とIssue #16の完了を確認した。推薦元の必須複合FK2本は[Issue #21](https://github.com/konyee11/koyori/issues/21)で追加・検証する。
 - 参照先Letter／ReceivedLetterがないため、複合FK `(source_letter_id, book_id) → Letter(id, book_id)` と `(user_id, source_letter_id) → ReceivedLetter(user_id, letter_id)` は後続で必ず追加する。MATCH SIMPLEによるNULL許容と、非NULLの場合の書籍一致・本人の配信履歴を検証する。**両FKの追加・実DB検証まで非NULL推薦元を書き込む業務処理を実装・公開しない**。確定制約をMVPから削除しない。
 - Bookの3列構成を維持し、外部書誌の恒久保存を増やさない。退会に伴う物理削除順・一部FKのON DELETEはDB設計第10・14章の実装前判断事項を維持する。
-- 次の機能は実装計画とIssueに従う。書籍GET入口・本人状態付与・一括登録のService／ActionとUIを順次接続する。共通ActionResult・9種類のAppErrorCodeは分冊01第3章で確定済み。個別の成功型・エラー割当ては必要な時点で具体化する。
+- 次の機能は実装計画とIssueに従う。書籍GET入口・本人状態付与・一括登録のService／ActionとUIを順次接続する。共通ActionResult・9種類のAppErrorCodeは分冊01第3章で確定済み。書籍GETの成功型・エラー割当ては第10章に従い、更新系は各操作で定める。
 
 ## 10. Google Books API連携の詳細設計（2026-11-21・GET Route Handler確定）
 
 > **確定済みの要件**：Google Books API v1だけを書誌検索・表示に利用。BookはUUID、Google Volume ID、作成日時のみを保存。オンボーディングSTEP 1／通常書籍検索は「検索ボタン・Enterで明示検索」「初回10件・もっと見るで10件ずつ」「検索結果と選択状態を分離」。一括登録は全件成功・全件失敗。受信未開封の書誌・本文は非公開。
 >
-> **2026-11-21確定（A案）**：書籍検索・検索結果詳細は**GET Route Handler**、初期表示・読書リストの読み取りは**Server Component→Book Service**、一括登録は**Server Actions→Reading Service**。独立APIサーバーは追加しない。**実装状況**：Book ServiceはIssue #14で実装済み（第10.12節）。現行の外部fetchタイムアウトは8秒。HTTP用DTO・HTTPエラーの具体割当て・アプリ側レート制限・検索語長／取得位置／一括登録件数等の運用上限は未確定。Serviceの値をそのまま公開HTTPの保証や運用上限にしない。
+> **2026-11-21確定（A案）**：書籍検索・検索結果詳細は**GET Route Handler**、初期表示・読書リストの読み取りは**Server Component→Book Service**、一括登録は**Server Actions→Reading Service**。独立APIサーバーは追加しない。**実装状況**：Book ServiceはIssue #14で実装済み（第10.12節）。現行の外部fetchタイムアウトは8秒。Issue #59・TASK 04で両GETの入出力・HTTP応答・レート制限・キャッシュ方針を確定した。一括登録件数と外部検証の総時間はP06の実装判断とする。
 
 ### 10.1 利用する外部API（確定済み）
 
@@ -131,88 +131,64 @@ type RegisterFinishedBooksInput = {
 
 参照：[Google Books volumes.list](https://developers.google.com/books/docs/v1/reference/volumes/list)、[volumes.get](https://developers.google.com/books/docs/v1/reference/volumes/get)。
 
-### 10.2 外部検索API（GET入口確定・公開DTO案） `GET /api/books/search`
+### 10.2 外部検索API（確定） `GET /api/books/search`
 
 ```text
 GET /api/books/search?q=東野圭吾&startIndex=0
 ```
 
-**入力ルール**
+- `q`は必須。前後の空白を除いた後に1〜200文字。検索対象はGoogle Books APIに限定し、言語・版形態等による暗黙の絞り込みは行わない。ISBN-10／13らしい単独入力はハイフン・空白を除去し、ISBN-10末尾のXも扱う。形式とチェックディジットを検証し、有効なISBNだけを`isbn:`検索に変換する。不正なISBN入力は`VALIDATION_ERROR`とし、通常の書名・著者名検索は維持する。ISBNで候補が得られなければ書名・著者での検索を案内する。書籍の同一性はGoogle Volume IDで判定する。
+- `startIndex`は省略時0。指定時は0〜190の整数かつ10の倍数。空文字や範囲外の値を拒否する。`q`と`startIndex`のみ受け付け、未定義の名前や同名パラメータの重複は拒否する。`maxResults`はサーバーで10固定とし、クライアントが指定した場合は拒否する。
+- 成功時は`{ items, startIndex, nextStartIndex }`を直接返す。各要素にBook Serviceの`BookSearchItem`の書誌フィールドと第10.4節の本人読書状態を含める。
+- Googleの検索結果から書名欠損や第10.3節の形式に合わないVolume IDの候補を除外する。次位置はGoogleの生の候補件数・`totalItems`を基に判定し、表示用の除外後の件数は使わない。生の候補が0件、取得の終端、または`startIndex=190`に達した場合は`nextStartIndex: null`とする。除外の結果として表示が0件でも、上限前に次の位置があれば続けて取得できる。
+- 著者名なしは「著者不明」、表紙なしはプレースホルダー、未取得の出版社・刊行日は省略する。刊行日を補完せず、取得文字列の精度を維持する。STEP 1では通常画面への導線を出さず、通常検索で`/library/[recordId]`へ遷移した場合は遷移先で本人認可を再検証する。登録成功後は本人の最新状態・IDを再取得する。検索時の表示は登録可否の保証に使わず、登録Actionで再検証する。
 
-- `q`：検索語。前後の空白を除去し、空文字・空白のみ拒否。タイトル／著者名のキーワード検索に加えISBN検索に対応する（2026-11-25合意）。ISBNらしい単独入力（ISBN-10／13、ハイフン・空白を許容し末尾Xにも対応）はサーバー側で正規化・形式とチェックディジットを検証し、Google Booksの`isbn:`検索に変換する。ISBN以外の通常キーワード検索は維持する。公式仕様：https://developers.google.com/books/docs/v1/using#PerformingSearch 。実APIのISBN検索精度・0件応答は実装時に検証する。候補が得られない場合は書名・著者検索を案内する。同一性判定をISBNに変更しない。
-- `startIndex`：省略時0。0以上の整数、10の倍数。リクエストごとに10ずつ進める。
-- `maxResults`：ユーザー入力では受け付けず、サーバーで**10固定**。
-- 検索対象はMVPではGoogle Books APIのみ。言語制限・出版社推定・版形態推定・発売順変更等を暗黙に追加しない。
-- 入力長や最大取得位置などの**運用上限数値は未確定**。高負荷・悪用対策としてサーバーで検証する（MVP実装・運用設計で決定）。
-
-**検索結果DTO（案）**
-
-```typescript
-type BookSearchItem = {
-    googleVolumeId: string;
-    title: string;
-    authors: string[]; // 著者情報欠損時は空配列
-    publisher: string | null;
-    publishedDate: string | null; // "2025" / "2025-02" / "2025-02-14" 等をそのまま扱う
-    thumbnailUrl: string | null;
-    readingStatus: "want_to_read" | "finished" | null;
-    readingRecordId: string | null; // 本人所有の既存記録ID、未登録はnull
-};
-
-type BookSearchResponse = {
-    items: BookSearchItem[];
-    startIndex: number;
-    nextStartIndex: number | null;
-};
-```
-
-- 書名・Google Volume IDの欠損した候補は選択不可のため、検索結果から除外する。
-- 著者名が欠ける場合はUIで「著者不明」、表紙がなければプレースホルダー。出版社・刊行日は未取得なら省略。
-- `publishedDate`を`Date`化して日付精度を補完せず、元の取得文字列で画面表示する。
-- 上記BookSearchItemはHTTP向けの設計案。現行の同名Service型にはreadingStatus／readingRecordIdがなく、外部書誌だけを返す。実装時はService型を認証済み本人の状態と混同せず、入口／サーバー側クエリで公開DTOへ変換する。
-- 本人の登録済み状態と本人所有のReadingRecord IDはサーバーが`Book.google_volume_id`と`ReadingRecord(user_id, book_id)`を照合して付与する。未登録は両方nullとし、既存記録は状態とIDを同じ照会結果から整合して返す。通常検索の既登録行から`/library/[recordId]`へ遷移できるが、遷移先でも本人認可を再検証する。STEP 1では通常画面への導線を出さない。登録成功後は本人の最新状態・IDを取得して表示を更新し、クライアントでIDを推測しない。**選択時の表示だけでは登録可否を保証しない**。一括登録のServer Actionで必ず再検証する。
-- `nextStartIndex`は**Googleから返された生の候補件数・`totalItems`を参考に判定**する。除外・重複表示後の`items.length`で次の開始位置を計算しない。Googleの`totalItems`はページ末尾の完全保証には使わず、次ページが空なら表示側で終了する。
-- `items`が空で、Googleの応答が正常なら検索成功・0件であり、通信エラーと混同しない。ただし欠損候補の除外だけで0件になった場合もあり得る。表示候補0件でもnextStartIndexが非NULLなら取得継続可能。Googleの生の候補0件による終了と区別する。
-- 利用者情報を含むレスポンスの共有キャッシュを禁止する。Providerの書誌メタデータだけに対する一時キャッシュは、Googleのレスポンスヘッダー／利用条件の許容範囲で別途判断する。
-
-### 10.3 書誌詳細API（GET入口確定・公開DTO案） `GET /api/books/volumes/[volumeId]`
-
-**リクエスト例**：
+### 10.3 書誌詳細API（確定） `GET /api/books/volumes/[volumeId]`
 
 ```text
 GET /api/books/volumes/OBM3AAAAIAAJ
 ```
 
-**追加で返すデータ（案）**
-
-```typescript
-type BookDetail = {
-    googleVolumeId: string;
-    title: string;
-    authors: string[];
-    publisher: string | null;
-    publishedDate: string | null;
-    thumbnailUrl: string | null;
-    isbn10: string | null;
-    isbn13: string | null;
-    descriptionText: string | null;
-};
-```
-
+- Volume IDはデコード済みの単一パスセグメントとして検証する。1〜128文字の半角英数字・`_`・`-`のみ。クエリパラメータは全て拒否する。
+- Google応答のVolume IDにも同じ制約を適用する。詳細の応答IDが不正または要求IDと不一致の場合は、上流の異常応答とする。
+- 成功時はBook Serviceの`BookDetail`の書誌フィールドと第10.4節の本人読書状態を含む詳細DTOを直接返す。
 - Google Booksの`volumeInfo.industryIdentifiers`からISBN-10／ISBN-13を**取得できた場合だけ**格納する。ISBNなしでも登録可能。
 - `volumeInfo.description`はHTMLを含み得る。**HTMLを無加工で`dangerouslySetInnerHTML`へ渡さず**、安全にテキスト化またはサニタイズする。画面用DTOでは安全なプレーンテキストを推奨する。
 - 表紙画像URLもGoogleのレスポンスを無条件に信用せず、画像配信元とURL形式を検査し、Next.jsの画像許可設定・利用条件に従う。
-- `Volume ID`はURLの1パスセグメントとして検証・エンコードする。サーバーが任意URLを受け取って`fetch`する実装にはしない（SSRF回避）。
+- 検証済みのVolume IDをURLの1パスセグメントとしてエンコードし、固定のGoogle Booksホストに送る。
 - STEP 1と通常検索で読み取り専用の詳細モーダルを共通化し、閉じても検索条件・スクロール位置・選択状態を保持する。
 - **未開封の受信手紙を手がかりとする書誌参照は提供しない**。このエンドポイントに`receivedLetterId`を入力させず、受信開封処理が認可して初めて書籍IDをクライアントへ返す。
 
-### 10.4 認証・許可条件（確定ゲート・運用値は個別具体化）
+### 10.4 認証・本人読書状態・レート制限
 
-- Koyoriの書籍検索はログイン中ユーザー向け。通常検索のGETはオンボーディング完了、STEP 1の検索GETは`onboarding_status = step1`を許可。STEP 2の「読了済み本の検索」は同じ外部検索ではなく、既存ReadingRecordのサーバー側取得・絞り込みを使う。
-- `/api/books/search`は本人の登録状況を返すため、セッションからユーザーIDを特定してその人のデータだけを参照する。他人の読書状況は返さない。
-- 詳細エンドポイントは公開書誌に対する検索結果の詳細表示用。受信履歴とGoogle Volume IDの対応関係を未認可のユーザーに返さない。認証／進捗ゲートは検索APIと共通にする。
+- 書籍検索・書誌詳細のGETは、有効なセッションを持つ本人に全オンボーディング状態（`step1`・`step2`・`completed`）で許可する。未認証・セッション失効は拒否する。進捗の参照・判定や進捗確認専用のDB照会を行わず、`ONBOARDING_REQUIRED`は返さない。[ADR-022](../../adr/0022-book-get-onboarding.md)参照。
+- STEP 2の画面は引き続き、本人の読了済みReadingRecordをサーバー側で取得して絞り込む。通常画面と更新系処理は、分冊02第11.4節と各操作の契約に従って進捗を確認する。
+- 検索・詳細とも本人IDをセッションから取得する。検索では返却対象のVolume ID群、詳細では対象の1件を使い、`Book.google_volume_id`と`ReadingRecord(user_id, book_id)`を本人IDで絞って一括照会する。`readingStatus`と`readingRecordId`を同じ照会結果から付与する。他人の状態や記録IDは返さない。
+- 詳細エンドポイントは公開書誌に対する検索結果の詳細表示用。受信履歴とGoogle Volume IDの対応関係を未認可のユーザーに返さない。セッション認証は検索APIと共通にする。
 - APIキーは`GOOGLE_BOOKS_API_KEY`のような**サーバー環境変数**で保持する。Client Componentやレスポンス、ソースマップに含めない。Google側でも可能な範囲でキー利用範囲・API制限を設定する。
-- 認証済みであっても不正な高頻度アクセスは防ぐ。具体的なレート上限は運用設計で決定し、プロバイダー側429を画面へ適切に伝える。
+
+#### 本人読書状態のHTTP DTO
+
+```typescript
+type OwnReadingRecord =
+    | { readingStatus: null; readingRecordId: null }
+    | { readingStatus: "want_to_read" | "finished"; readingRecordId: string };
+
+type BookSearchResponse = Omit<BookSearchResult, "items"> & {
+    items: Array<BookSearchItem & OwnReadingRecord>;
+};
+type BookDetailResponse = BookDetail & OwnReadingRecord;
+```
+
+本人記録がないときは両方`null`。存在するときは有効な読書状態と本人の記録IDを組にする。`BookSearchItem`・`BookSearchResult`・`BookDetail`は既存のBook Serviceの型を維持し、HTTP DTOへの変換時に本人状態を加える。
+
+#### レート制限
+
+1. 有効なセッションの確認と入力検証後、上流呼び出し前に本人IDで試行枠を予約する。検索・詳細は同じカウンターを共有し、最初に許可した要求から60秒の固定ウィンドウで最大30回まで許可する。
+2. PostgreSQLの`book_api_rate_limits`で原子的に予約し、確定してからGoogle Booksを呼ぶ。上流障害が発生しても、許可済みの要求は消費済みとする。
+3. ウィンドウ内で30回を消費済みの場合は`429 RATE_LIMITED`と`Retry-After: 60`を返す。DB障害や予約結果不明で制限を確認できない場合は`500 INTERNAL_ERROR`を返す。いずれもGoogle Booksを呼ばない。
+
+テーブルと競合制御は[DB設計](../database.md)第4.4節、採用理由は[ADR-023](../../adr/0023-book-api-rate-limits.md)を参照する。
 
 ### 10.5 Book Serviceの責務
 
@@ -228,7 +204,7 @@ type GetBookInput = {
     googleVolumeId: string;
 };
 
-// UI用の結果を返す。認証・利用可能画面の判定は入口で行い、
+// UI用の結果を返す。セッション認証はHTTP入口で行い、
 // 登録済み状態の参照は認可を保った独立したクエリを経由する。
 async function searchBooks(input: SearchBooksInput): Promise<unknown>;
 async function getBook(input: GetBookInput): Promise<unknown>;
@@ -248,22 +224,24 @@ async function getBook(input: GetBookInput): Promise<unknown>;
 6. **AbortControllerとリクエスト世代番号／検索クエリの照合**で、古い応答が新しい検索結果を上書きしないようにする。キャンセルのみを整合性の保証に使わない。
 7. 0件応答なら空状態表示。初回失敗は検索結果領域で再試行。追加取得失敗は既存一覧を保持して下部に再試行表示。選択状態・未保存の登録候補はどの場合も保持する。
 
-### 10.7 エラーの区別（HTTP割当て案）
+### 10.7 HTTP応答とキャッシュ（確定）
 
-| 事象                                        | HTTP入口の提案                           | UI                                   |
-| ------------------------------------------- | ---------------------------------------- | ------------------------------------ |
-| 検索語が空・不正、startIndex不正            | `400` + `VALIDATION_ERROR`               | 入力の修正を案内                     |
-| 未ログイン                                  | `401`                                    | ログインへ                           |
-| 利用可能なオンボーディング状態ではない      | `403`等 + `ONBOARDING_REQUIRED`          | 該当ステップへ                       |
-| `volumes.get`で対象なし                     | `404`                                    | 書籍を取得できない案内、選択は保持   |
-| Google側の429                               | `503`等 + `UPSTREAM_UNAVAILABLE`         | 連続再試行を抑え、再試行導線         |
-| Googleのタイムアウト・5xx・ネットワーク失敗 | `502/503/504`等 + `UPSTREAM_UNAVAILABLE` | 検索条件・既存選択を保持             |
-| 正常な0件                                   | `200` + `items: []`                      | 「該当する本が見つかりませんでした」 |
+成功は`200`で検索または詳細のDTOを直接返す。正常な検索0件はページング情報と`items: []`を返す。失敗本文は`{ error: { code, message, fieldErrors? } }`とする。`message`はクライアントに公開できる文言を使い、入力の項目別エラー（`Record<string, string[]>`）がある場合は`fieldErrors`を添えられる。
 
-- Server Actionsの`ActionResult`と同じ**アプリ独自エラーコードの語彙**をできる限り再利用するが、GET Route HandlerにはHTTPステータスを設定する。Better Auth標準APIのエラー形式は別途扱う。
-- GoogleBooksErrorはService内部の分類（第10.12節）。同名のRATE_LIMITEDでもGoogle側429とKoyori自身の試行制限は異なる。前者はUPSTREAM_UNAVAILABLE、後者はRATE_LIMITED／HTTP 429を想定し、最終のHTTPステータス・本文は入口実装時に具体化する。CONFIGURATION_ERRORはサーバー設定不備として安全な内部エラーに扱う。外部404は書誌取得対象なしとして扱い、認可エラーとは区別する。
-- Googleのエラーボディ、APIキー、内部スタックトレース、無害化していないHTMLをクライアントへ返さない。
-- Google Booksの書誌取得失敗によって、すでに成立した`ReceivedLetter`、`ReadingRecord`、`Letter`、`Feedback`などを削除・巻き戻ししない。
+| HTTP | code                   | 発生条件                                                                                     |
+| ---- | ---------------------- | -------------------------------------------------------------------------------------------- |
+| 400  | `VALIDATION_ERROR`     | 検索語、ISBN、取得位置、Volume ID、未定義・重複パラメータなどの入力不正                      |
+| 401  | `UNAUTHENTICATED`      | セッションなし・無効・失効                                                                   |
+| 404  | `NOT_FOUND`            | 詳細取得の対象なし（Googleの詳細取得404）                                                    |
+| 429  | `RATE_LIMITED`         | Koyoriの固定ウィンドウの枠を消費済み。`Retry-After: 60`                                      |
+| 500  | `INTERNAL_ERROR`       | 制限確認不能、本人状態の照会失敗、設定不備などの内部障害                                     |
+| 502  | `UPSTREAM_UNAVAILABLE` | Googleの不正JSON・不正スキーマ・詳細IDの不正または不一致、通信障害、上流5xx、検索時の404など |
+| 503  | `UPSTREAM_UNAVAILABLE` | Google側の429                                                                                |
+| 504  | `UPSTREAM_UNAVAILABLE` | 上流タイムアウト                                                                             |
+
+- クライアントは400で入力修正、401でログインを案内する。詳細取得に失敗した場合は選択を保持し、制限や上流障害時は連続再試行を抑える。
+- `AppErrorCode`の語彙を再利用する。Googleのエラー本文、APIキー、スタックトレース、無害化していないHTMLは返さない。上流障害が発生しても成立済みの読書記録・手紙・配信履歴などは保持する。
+- 両GETのRoute Handlerが返すすべてのHTTP応答に、成功・失敗を問わず`Cache-Control: private, no-store`を付ける。P05ではGoogle取得結果・HTTP DTOのキャッシュを導入しない。WAF等のアプリ到達前の応答は各基盤の契約に従う。
 
 ### 10.8 登録時との連携と原子性
 
@@ -294,7 +272,7 @@ async function getBook(input: GetBookInput): Promise<unknown>;
 
 1. 検索ボタン・Enter（日本語IME確定除外）だけで検索し、タイピング中は外部検索しない。
 2. 初回10件、続き10件。候補欠損・表示重複があっても`startIndex`は0/10/20のまま進む。
-3. 空語・不正インデックス・認証切れ・オンボーディング不一致をサーバー側で拒否。
+3. HTTP直接呼び出しで両GETの未認証・セッション失効を拒否し、有効なセッションなら `step1`・`step2`・`completed` すべてで有効な入力を受け付ける。進捗確認用のDB照会を行わず、通常画面・更新系処理では既存の進捗制御が働くことを確認する。空の検索語・不正な取得位置・不正なVolume IDはサーバー側で拒否する。
 4. タイトル・著者・表紙・出版社・刊行日・ISBN・紹介文の欠損時に代替表示。刊行日を勝手に補完しない。
 5. `description`にHTML／スクリプトがあってもXSSを実行させない。
 6. Googleの正常0件と429・タイムアウト・5xxを区別する。追加取得失敗時に既存結果と選択状態を失わない。
@@ -305,13 +283,23 @@ async function getBook(input: GetBookInput): Promise<unknown>;
 11. リクエストURL・ログ・レスポンスにAPIキーを露出させない。SSRFを防止する。
 12. 外部利用規約に従うキャッシュ・表紙画像配信設定を本番公開前に確認する。
 
+#### TASK 04で追加する検証（未実施）
+
+| 観点             | 確認する内容                                                                                                                                                                                                                                                                                                |
+| ---------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 認証・本人認可   | HTTP直接操作で各GETの未認証・失効は401、全3状態の認証済み本人は利用可能。進捗照会を行わず、STEP 2 UI・通常画面・更新系の制御を維持。検索・詳細の両方で本人だけの状態とIDを同時に返し、未登録なら両方null。検索の複数候補は一括照会する                                                                      |
+| 入力境界         | trim後の0／1／200／201文字、位置の省略・0・180・190・200、負数・小数・10の倍数以外、Volume IDの1／128／129文字と不正文字、未定義・重複キー、クライアント指定のmaxResults、ISBN-10／13の正規化・不正なチェックディジットを確認。Google応答のIDにも同じ制約を適用し、最終ページの次位置がnullになることを確認 |
+| 実PostgreSQL     | 別接続で検索・詳細を混在させ、同じ本人の初回作成・上限到達・窓切り替えを競合させる。1窓の許可は最大30回で、別ユーザーは独立。拒否で窓を延長せず、退会で行を削除。上流障害後も枠を消費し、DB障害・予約結果不明時は500で上流呼び出しなし                                                                      |
+| HTTP・キャッシュ | 成功DTOの直接返却、全エラーのステータス・本文、Koyori側429のRetry-After、両GETの全応答にprivate, no-storeが付くことを確認。異なるセッション間で応答や本人データを再利用しない                                                                                                                               |
+| 上流障害・実通信 | 正常0件、詳細404、検索404、不正応答・通信障害、Google側429、タイムアウトを区別する。モック検証と区別してGoogle Books実通信で検索・ISBN・ページング・詳細を確認する                                                                                                                                          |
+
 ### 10.11 採用方針（2026-11-21確定）
 
-**A案を採用**：検索は `GET /api/books/search`、検索結果詳細は `GET /api/books/volumes/[volumeId]`。GET Route HandlerからBook Serviceへ渡し、認証／進捗判定・入力検証・正規化・エラー処理をサーバー側で行う。
+**A案を採用**：検索は `GET /api/books/search`、検索結果詳細は `GET /api/books/volumes/[volumeId]`。GET Route HandlerからBook Serviceへ渡し、セッション認証・入力検証・正規化・エラー処理をサーバー側で行う。進捗確認の適用範囲は第10.4節と[ADR-022](../../adr/0022-book-get-onboarding.md)に従う。
 
 - B案の検索用Server Actionsへの統一は採用しない。
 - Google Books API v1の単独採用、Bookの3カラム構成、初回10件・追加10件、書誌情報の保存制限、書籍登録の全件原子性は変更しない。
-- **GET入口の方式・パスは確定**。HTTP用の返却型・エラー詳細、リトライ／レート制限の数値は実装時に確認する。内部Serviceの型と実装値は第10.12節に記録する。
+- 両GETの方式・パスとP05のHTTP契約は第10.2〜10.7節で確定。内部Serviceの現行型・実装値は第10.12節に記録する。
 
 ### 10.12 現行Book Serviceと検証状況（2026-11-24）
 
@@ -328,7 +316,7 @@ async function getBook(input: GetBookInput): Promise<unknown>;
 
 Service内のGoogleBooksErrorCodeはINVALID_INPUT、CONFIGURATION_ERROR、NOT_FOUND、RATE_LIMITED、UPSTREAM_ERROR、TIMEOUT、NETWORK_ERROR、INVALID_RESPONSE。これは共通AppErrorCodeとは別の内部分類であり、外部応答本文・秘密情報を含めずに入口で安全なエラーへ変換する。Googleの不正JSON・不正スキーマ・詳細ID不一致はINVALID_RESPONSE。現行のタイムアウトは個別外部リクエストの値で、一括登録全体の実行時間保証ではない。
 
-**実装済みと未実装の境界**：Book Serviceは認証・DB読書状態を扱わない。GET Route Handlerはmainに存在せず、認証／進捗、本人readingStatus付与、HTTPエラー変換、アプリ側レート制限は後続。通常読書リスト／詳細のServer Componentは内部Serviceを直接使い、自アプリHTTPへの不要な往復を行わない。書籍一括登録のActionは外部実在性確認後に短いDB Txを開始する。
+**実装済みと未実装の境界**：Book Serviceは認証・DB読書状態を扱わない。GET Route Handlerはmainに存在せず、セッション認証、本人readingStatus付与、HTTPエラー変換、アプリ側レート制限は後続。通常読書リスト／詳細のServer Componentは内部Serviceを直接使い、自アプリHTTPへの不要な往復を行わない。書籍一括登録のActionは外部実在性確認後に短いDB Txを開始する。
 
 | 検証項目                           | 実施状況・証拠                                                                                                                                                                                                                                    |
 | ---------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -341,8 +329,8 @@ Service内のGoogleBooksErrorCodeはINVALID_INPUT、CONFIGURATION_ERROR、NOT_FO
 
 ### 10.13 残る実装判断と公開前検証
 
-- GET入口のサーバー側入力検証、検索語長・最大startIndex・レート制限、一括登録件数／外部検証の総時間を実装前に決める。10件固定・全件原子性は維持。安全な整数の加算境界や不正Volume IDもテストし、巨大な取得位置・一括登録による過剰な外部呼出しを防ぐ。
-- 本人のreadingStatus・readingRecordIdを返す検索レスポンスは共有キャッシュ不可。実画像配信元・URL形式・Next.js画像許可設定を検証し、外部書誌をプレーンテキストとして描画する。検索時に受け取るIDも登録時に再検証する。
+- 一括登録件数と外部検証の総時間はP06で具体化する。P05の入力境界・10件固定・レート制限は第10.2〜10.4節の確定値に従う。
+- 検索・詳細GETのキャッシュ制御は第10.7節に従う。実画像配信元・URL形式・Next.js画像許可設定を検証し、外部書誌をプレーンテキストとして描画する。検索時に受け取るIDも登録時に再検証する。
 - 0件・欠損除外のみの0件・生候補0件による終端、0→10→20、別タブで既登録へ変わった場合、古い応答、Google側429とKoyori側429の区別をHTTP／UIで検証する。
 - 読了本一括登録は通常とSTEP 1で共通Serviceを再利用し、既登録1件で全件失敗、Bookの競合とReadingRecordの競合、途中例外、進捗との原子性・スキップとの競合を実PostgreSQLで確認する。書誌API通信はTx外。
 - 読了・削除・推薦元再閲覧は本人認可、BR-46との通知差、ADR-015と名刺CASCADE、Feedbackの列指定SET NULL、複合FK2本とロック順を後続機能で検証する。未実装の制約を完成扱いしない。

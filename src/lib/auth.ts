@@ -6,8 +6,15 @@ import { APIError, createAuthMiddleware } from "better-auth/api";
 import { usernameSchema } from "@/features/auth/schemas/username";
 import { sendVerificationEmail } from "@/features/auth/lib/send-verification-email";
 import { sendResetPasswordEmail } from "@/features/auth/lib/send-reset-password-email";
+import { resolvePreviewAuthBaseUrl } from "@/features/auth/lib/resolve-preview-auth-base-url";
 
 export const auth = betterAuth({
+    baseURL: resolvePreviewAuthBaseUrl({
+        VERCEL: process.env.VERCEL,
+        VERCEL_ENV: process.env.VERCEL_ENV,
+        VERCEL_BRANCH_URL: process.env.VERCEL_BRANCH_URL,
+    }),
+
     hooks: {
         before: createAuthMiddleware(async (ctx) => {
             if (ctx.path !== "/sign-up/email") {

@@ -1,6 +1,7 @@
 "use client";
 
 import { useRender } from "@base-ui/react/use-render";
+import { cn } from "cn";
 import { EyeIcon, EyeOffIcon } from "lucide-react";
 import { type ComponentProps, type ReactElement, useState } from "react";
 
@@ -25,7 +26,7 @@ function PasswordInputControl({
 }) {
     return useRender({
         defaultTagName: "input",
-        props: { ...inputProps },
+        props: { ...inputProps, className: cn(inputProps.className, "pr-13") },
         render: typeof render === "function" ? (props) => render(props, state) : render,
     });
 }
@@ -41,12 +42,13 @@ function PasswordInput({ render, ...props }: PasswordInputProps) {
             autoCorrect="off"
             autoCapitalize="none"
             render={(inputProps, state) => (
-                <div className="flex min-w-0 items-center gap-2">
+                <div className="relative flex min-w-0 items-center">
                     <PasswordInputControl inputProps={inputProps} state={state} render={render} />
                     <Button
                         type="button"
                         variant="ghost"
                         size="icon"
+                        className="absolute right-px"
                         disabled={state.disabled}
                         aria-label={visible ? "パスワードを隠す" : "パスワードを表示"}
                         onClick={() => setVisible((current) => !current)}

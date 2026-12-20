@@ -52,17 +52,19 @@
 
 ### 11.4 API認可と画面ゲート
 
-| 進捗      | 外部書籍検索GET                                            | 初回設定Action       | 通常画面・通常更新Action |
-| --------- | ---------------------------------------------------------- | -------------------- | ------------------------ |
-| step1     | 許可                                                       | STEP 1のみ           | 拒否・STEP 1へ誘導       |
-| step2     | 通常の外部検索としては使わず、本人の読了本を取得・絞り込み | STEP 2のみ           | 拒否・STEP 2へ誘導       |
-| completed | 許可                                                       | 初回設定Actionは拒否 | 許可                     |
+認証済み本人に対する許可範囲を示す。
+
+| 進捗        | 書籍検索・詳細GET | 初回設定Action       | 通常画面・通常更新Action |
+| ----------- | ----------------- | -------------------- | ------------------------ |
+| `step1`     | 許可              | STEP 1のみ           | 拒否・STEP 1へ誘導       |
+| `step2`     | 許可              | STEP 2のみ           | 拒否・STEP 2へ誘導       |
+| `completed` | 許可              | 初回設定Actionは拒否 | 許可                     |
 
 **退会専用例外（2026-11-21・A案確定）**：上記3状態の**いずれでも**、認証済み本人には退会専用画面 `/settings/account/delete` の表示と`deleteAccountAction`を許可する（URLは2026-11-25確定）。親パス `/settings/account` の通常利用ゲートは維持する。未認証は拒否。通常のオンボーディング未完了時の`ONBOARDING_REQUIRED`を退会操作に適用しない。`confirmed === true`と**現在パスワードの再認証**は必須（第17.1・17.3節）。
 
 未認証ユーザーには業務操作を許可しない。公開・認証・メール再設定・ログアウトに加え、**ログイン済み本人の退会専用確認画面・退会実行Actionはオンボーディングゲートの例外（2026-11-21・A案確定、第17.3節）**。`step1`・`step2`でも退会可能だが、通常の設定ページ（`/settings/account`・`/settings/profile`・`/settings/blocks`）や通常業務Actionは開放しない。Server Componentのリダイレクトと、各Action内部の認証・認可・現在のパスワード再認証は別々に必要。
 
-進捗はBetter Auth共有User行のonboarding_statusを正本とし、クライアントから渡された進捗や古いSession付随値だけに依存しない。step1の外部書籍GETは通常業務ゲートの明示例外、step2では本人の読了本取得を使用する。ログイン中の再設定申請は通常アカウント設定の導線と本人メールを使用し、サーバー内部呼出しには認証HTTPレート制限が自動適用されない。
+進捗はBetter Auth共有User行のonboarding_statusを正本とし、クライアントから渡された進捗や古いSession付随値だけに依存しない。書籍検索・詳細GETは進捗確認の対象外とする（[分冊03 第10.4節](03-books-reading-records.md#104-認証本人読書状態レート制限)）。STEP 2の画面は引き続き、本人の読了済みReadingRecordをサーバー側で取得して絞り込む。ログイン中の再設定申請は通常アカウント設定の導線と本人メールを使用し、サーバー内部呼出しには認証HTTPレート制限が自動適用されない。
 
 ### 11.5 主なテスト（実施状況は第11.15〜11.16節）
 
@@ -213,7 +215,7 @@ rateLimit: {
 },
 ```
 
-**適用範囲**：Better Auth標準の認証HTTP入口へのクライアントリクエストを対象とする。サーバー内部から`auth.api`を直接呼ぶ処理、KoyoriのServer Actions、書籍検索のGET Route Handlersは**この設定だけでは保護されない**。それぞれの認可・入力検証・必要なレート制限は別途設計する。
+**適用範囲**：Better Auth標準の認証HTTP入口へのクライアントリクエストを対象とする。サーバー内部から`auth.api`を直接呼ぶ処理、KoyoriのServer Actions、書籍検索・詳細のGET Route Handlersにはこの設定が適用されない。書籍GETは分冊03第10.4節の本人ID単位の専用レート制限を用いる。
 
 **エラー応答**：制限超過のHTTP `429`を適切に表示し、公式の`X-Retry-After`ヘッダー等が提供される場合は再試行可能時刻の目安を示す。利用者に認証情報の存在を漏らさず、不必要な自動連打をしない。
 
@@ -314,7 +316,7 @@ rateLimit: {
 | ログイン・ログアウト     | authClient.signIn.email／signOut、未認証エラー案内、二重操作防止                                                                               | [Issue #5](https://github.com/konyee11/koyori/issues/5)クローズ。個別の実DB／E2E実施結果は未チェック項目と区別                                                                                                                                  |
 | パスワード再設定         | /forgot-password、/reset-password、/reset-password/success、Resend連携、requestPasswordReset／resetPassword                                    | [Issue #7](https://github.com/konyee11/koyori/issues/7)のローカル報告：送信失敗でもHTTP 200の申請受付表示、別の429応答を確認。全端末のSession失効・トークン再利用拒否・本番非同期送信は公開前に証拠を確認                                       |
 | 認証レート制限           | auth.tsにdatabase・enabled・共通60秒100回・個別5ルール、auth-schema.tsにrate_limit                                                             | 設定と物理スキーマあり。IP経路・制限境界・複数インスタンス・DB競合・再試行ヘッダーは未検証扱い                                                                                                                                                  |
-| 進捗ゲート               | /onboardingと/receiveでセッション本人のDB進捗を取得。未認証は/login、完了済みの/onboardingは/receive                                           | 仮画面に限定。全通常画面・各Action／HTTP入口のゲートは後続                                                                                                                                                                                      |
+| 進捗ゲート               | /onboardingと/receiveでセッション本人のDB進捗を取得。未認証は/login、完了済みの/onboardingは/receive                                           | 仮画面に限定。通常画面・更新系入口へのゲート適用は後続。書籍GETは進捗確認の対象外                                                                                                                                                               |
 | STEP 1スキップ           | `skipOnboardingStep1Action` → Service → 本人User FOR UPDATE → step1を再確認 → completed                                                        | [Issue #9](https://github.com/konyee11/koyori/issues/9)・[PR #12](https://github.com/konyee11/koyori/pull/12)：単体3件・専用PostgreSQL結合6件成功、CI成功、再読込・再ログインで完了維持を記録。多タブ実ブラウザ・通信断・意図的ROLLBACK等は残る |
 | STEP 1登録・STEP 2       | mainには登録・選択・一括保存・STEP 2スキップの業務Action未実装                                                                                 | 読書記録・書籍GET・名刺と合わせて機能単位で実装。ADR-015・DB制約・同一Txを維持                                                                                                                                                                  |
 | ログイン中の再設定／退会 | アカウント設定・退会専用Action未実装                                                                                                           | 第17.17節C案・本人試行制限・標準削除経路遮断を維持                                                                                                                                                                                              |

@@ -1,9 +1,15 @@
 "use client";
 
+import { Field } from "@base-ui/react/field";
 import { useEffect, useRef, useState, type SubmitEvent } from "react";
 import Link from "next/link";
 import { z } from "zod";
 
+import { Button } from "@/components/ui/button";
+import { Card } from "@/components/ui/card";
+import { FieldError } from "@/components/ui/field-error";
+import { InlineNotice } from "@/components/ui/inline-notice";
+import { Input } from "@/components/ui/input";
 import { authClient } from "@/lib/auth-client";
 
 type ResendStatus = "idle" | "accepted" | "invalid-email" | "rate-limit" | "error";
@@ -66,31 +72,31 @@ export default function VerifyEmailPage() {
                 <Link href="/" className="text-3xl font-semibold">
                     Koyori
                 </Link>
-                <p className="mt-2 text-sm text-stone-600 dark:text-stone-400">
+                <p className="mt-2 text-sm text-muted-foreground">
                     あなたの一冊が、誰かの次の一冊に。
                 </p>
             </div>
 
-            <div className="rounded-2xl border border-stone-200 bg-white p-8 shadow-sm dark:border-stone-800 dark:bg-stone-900">
+            <Card className="gap-5">
                 <h1 className="text-center text-2xl font-semibold">メールをご確認ください</h1>
 
-                <p className="mt-4 text-sm leading-7 text-stone-600 dark:text-stone-400">
+                <p className="text-sm leading-7 text-muted-foreground">
                     新規登録後は、認証メールに記載されたリンクから
                     メールアドレスを認証してください。
                     メールが届いていない場合は、以下から再送できます。
                 </p>
 
-                <p className="mt-4 text-sm leading-7 text-stone-600 dark:text-stone-400">
-                    メールが届かない場合は、迷惑メールフォルダも ご確認ください。
+                <p className="text-sm leading-7 text-muted-foreground">
+                    メールが届かない場合は、迷惑メールフォルダもご確認ください。
                 </p>
 
-                <form onSubmit={handleResend} noValidate className="mt-8 space-y-4">
-                    <div>
-                        <label htmlFor="email" className="mb-2 block text-sm font-medium">
+                <form onSubmit={handleResend} noValidate className="space-y-4">
+                    <Field.Root invalid={status === "invalid-email"}>
+                        <Field.Label className="mb-2 block text-sm font-medium">
                             送信先メールアドレス
-                        </label>
+                        </Field.Label>
 
-                        <input
+                        <Input
                             ref={emailRef}
                             id="email"
                             name="email"
@@ -100,44 +106,52 @@ export default function VerifyEmailPage() {
                             disabled={isSubmitting}
                             onChange={() => setStatus("idle")}
                             placeholder="you@example.com"
-                            className="w-full rounded-lg border border-stone-300 bg-transparent px-3 py-3 outline-none focus:border-amber-700 dark:border-stone-700"
                         />
-                    </div>
+                        {status === "invalid-email" && (
+                            <FieldError match role="alert">
+                                正しいメールアドレスを入力してください。
+                            </FieldError>
+                        )}
+                    </Field.Root>
 
-                    {status !== "idle" && (
-                        <p role="status" className="text-sm leading-6">
-                            {status === "accepted" &&
-                                "再送リクエストを受け付けました。対象のアカウントがある場合は、認証メールが送信されます。"}
-
-                            {status === "invalid-email" &&
-                                "正しいメールアドレスを入力してください。"}
-
-                            {status === "rate-limit" &&
-                                "送信回数の上限に達しました。時間をおいてお試しください。"}
-
-                            {status === "error" &&
-                                "再送処理に失敗しました。時間をおいてお試しください。"}
-                        </p>
+                    {status === "accepted" && (
+                        <InlineNotice
+                            role="status"
+                            variant="success"
+                            heading="再送リクエストを受け付けました。"
+                        >
+                            対象のアカウントがある場合は、認証メールが送信されます。
+                        </InlineNotice>
+                    )}
+                    {(status === "rate-limit" || status === "error") && (
+                        <InlineNotice
+                            compact
+                            role="alert"
+                            variant="error"
+                            heading={
+                                status === "rate-limit"
+                                    ? "送信回数の上限に達しました。時間をおいてお試しください。"
+                                    : "再送処理に失敗しました。時間をおいてお試しください。"
+                            }
+                        />
                     )}
 
-                    <button
+                    <Button
                         type="submit"
-                        disabled={isSubmitting}
-                        className="w-full rounded-lg bg-amber-900 px-4 py-3 font-medium text-white hover:bg-amber-950 disabled:opacity-50"
+                        className="w-full"
+                        loading={isSubmitting}
+                        loadingLabel="送信中..."
                     >
-                        {isSubmitting ? "送信中..." : "認証メールを再送する"}
-                    </button>
+                        認証メールを再送する
+                    </Button>
                 </form>
 
-                <div className="mt-6 text-center">
-                    <Link
-                        href="/login"
-                        className="text-sm font-medium text-amber-800 underline dark:text-amber-400"
-                    >
+                <div className="text-center">
+                    <Link href="/login" className="text-sm font-medium text-primary underline">
                         ログイン画面へ戻る
                     </Link>
                 </div>
-            </div>
+            </Card>
         </div>
     );
 }

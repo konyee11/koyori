@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { check, pgTable, text, timestamp, unique, uuid } from "drizzle-orm/pg-core";
+import { check, integer, pgTable, text, timestamp, unique, uuid } from "drizzle-orm/pg-core";
 import { user } from "./auth-schema";
 
 export const books = pgTable(
@@ -17,6 +17,25 @@ export const books = pgTable(
     },
     (table) => [
         check("books_google_volume_id_not_blank", sql`${table.googleVolumeId} ~ '[^[:space:]]'`),
+    ],
+);
+
+export const bookApiRateLimits = pgTable(
+    "book_api_rate_limits",
+    {
+        userId: text("user_id")
+            .primaryKey()
+            .references(() => user.id, { onDelete: "cascade" }),
+
+        windowStartedAt: timestamp("window_started_at", { withTimezone: true }).notNull(),
+
+        requestCount: integer("request_count").notNull(),
+    },
+    (table) => [
+        check(
+            "book_api_rate_limits_request_count_range",
+            sql`${table.requestCount} BETWEEN 1 AND 30`,
+        ),
     ],
 );
 
