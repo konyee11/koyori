@@ -29,6 +29,8 @@
 
 Vercel Git連携でPreview・保護されたProductionを利用する。ローカル、Preview、ProductionのDB・秘密情報を分離し、Previewは本番DBへ接続しない。公開前のアクセス保護の実動作を検証する。CI・Preview確認・PRマージ後に順次反映する。
 
+**Previewの認証基準URL（2026-12-20追記）**：ブランチごとの手動設定は旧URLの残存を招くため、Vercelが提供する `VERCEL_BRANCH_URL` からHTTPSの固定オリジンを設定する。Previewに限定し、値が不正または未設定なら処理を停止する。リクエストヘッダーからの動的解決やVercelドメイン全体の信頼は採用しない。Production・ローカル・E2Eの基準URLと環境分離を維持する。手順は[運用](../development/operations.md)を参照する。
+
 一般公開は全MVP機能と必須検証を満たした場合だけ行う。品質判定Issue #10で証拠を記録し、不足時は延期する。目標日は実装計画で管理する。
 
 ## 5. 採用理由と影響
