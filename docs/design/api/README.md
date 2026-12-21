@@ -37,6 +37,7 @@
 - **共通の更新結果**：`ActionResult<T>`、`AppErrorCode`の9値、UTC ISO 8601時刻、JST日付、`camelCase`のDTO命名は第3章を正本とします。
 - **機能ごとの業務ルール**：要件定義と分冊の確定済みの節に従います。古い「次は○○を決める」「未決定」などの進行中メモが後続節で解決済みなら、**後の確定内容を優先**します。
 - **退会**：Better Authの標準`deleteUser`＋フックを使う旧A案は不採用。**第17.17節のC案**（Better Authで本人再認証し、Koyori側の単一PostgreSQL Txで匿名化・User削除・FK連鎖）を採用。実DBでのロールバック・トークン・Session失効は未検証です。
+- **読了本一括登録（P06-A）**。1〜10冊の共通登録処理、GETが発行する署名付き書籍検証トークン、必要時の再検証と共通利用枠を分冊03第9.6・10.4・10.8節に定める。[ADR-024](../../adr/0024-book-registration-proof.md)参照。
 - **退会試行制限**：本人User ID単位、最初の許可試行を起点とする**300秒固定窓・最大5回**。第17.11〜17.15節を参照。直近300秒の移動窓案ではありません。
 - **R2画像削除**：DB Txとは別処理。R2・CDNの失敗対象を安全に保全・再実行する運用詳細は公開前の確認事項です。追加Outboxテーブルは**提案段階**で、確定したDB仕様に含めません。
 
@@ -61,17 +62,17 @@ Issue #18の横断契約は[ADR-020（画面ルーティングとUI状態管理�
 
 Figma [06 — API設計書](https://www.figma.com/design/KROfa706Bbd94jlRttIjDu?node-id=51-2)。SVGは`assets/`、本文からの参照は各分冊の該当節に配置。既存の認証・画像・ロック・画面遷移の図は他の正式設計書を参照し、重複作成しない。
 
-| 図解                               | SVG                                                                                                     | 挿入先                                              |
-| ---------------------------------- | ------------------------------------------------------------------------------------------------------- | --------------------------------------------------- |
-| 05-01 書籍検証と読了本一括登録     | [05-01-bulk-book-registration.svg](../../assets/05-01-bulk-book-registration.svg)                       | [分冊03](03-books-reading-records.md) 9.6節         |
-| 05-02 受信組開始とランダム抽選     | [05-02-delivery-batch-start.svg](../../assets/05-02-delivery-batch-start.svg)                           | [分冊05](05-receiving-delivery.md) 8.3節            |
-| 05-03 受信手紙の選択・任意読了登録 | [SVG](../../assets/05-03-letter-selection-reroll.svg)                                                   | [分冊05](05-receiving-delivery.md) 8.5節            |
-| 05-04 削除・停止手紙の補償交換     | [SVG](../../assets/05-04-delivery-replacement.svg)                                                      | [分冊05](05-receiving-delivery.md) 8.6節            |
-| 05-05 推薦手紙公開と日次枠確保     | [05-05-letter-publication-transaction.svg](../../assets/05-05-letter-publication-transaction.svg)       | [分冊04](04-letters-recommendation-chain.md) 12.4節 |
-| 05-06 感想送信と条件付き通知       | [05-06-feedback-notification-transaction.svg](../../assets/05-06-feedback-notification-transaction.svg) | [分冊06](06-feedback-notifications.md) 4.6節        |
-| 05-07 通知一覧のカーソル取得と認可 | [05-07-notification-pagination.svg](../../assets/05-07-notification-pagination.svg)                     | [分冊06](06-feedback-notifications.md) 15.5節       |
-| 05-08 退会再認証の試行枠予約       | [05-08-deletion-rate-limit.svg](../../assets/05-08-deletion-rate-limit.svg)                             | [分冊09](09-account-deletion.md) 17.13節            |
-| 05-09 退会C案の再認証と削除Tx      | [05-09-account-deletion-transaction.svg](../../assets/05-09-account-deletion-transaction.svg)           | [分冊09](09-account-deletion.md) 17.17節            |
+| 図解                                                   | SVG                                                                                                     | 挿入先                                              |
+| ------------------------------------------------------ | ------------------------------------------------------------------------------------------------------- | --------------------------------------------------- |
+| 05-01 書籍検証と読了本一括登録（旧図。仕様は本文参照） | [05-01-bulk-book-registration.svg](../../assets/05-01-bulk-book-registration.svg)                       | [分冊03](03-books-reading-records.md) 9.6節         |
+| 05-02 受信組開始とランダム抽選                         | [05-02-delivery-batch-start.svg](../../assets/05-02-delivery-batch-start.svg)                           | [分冊05](05-receiving-delivery.md) 8.3節            |
+| 05-03 受信手紙の選択・任意読了登録                     | [SVG](../../assets/05-03-letter-selection-reroll.svg)                                                   | [分冊05](05-receiving-delivery.md) 8.5節            |
+| 05-04 削除・停止手紙の補償交換                         | [SVG](../../assets/05-04-delivery-replacement.svg)                                                      | [分冊05](05-receiving-delivery.md) 8.6節            |
+| 05-05 推薦手紙公開と日次枠確保                         | [05-05-letter-publication-transaction.svg](../../assets/05-05-letter-publication-transaction.svg)       | [分冊04](04-letters-recommendation-chain.md) 12.4節 |
+| 05-06 感想送信と条件付き通知                           | [05-06-feedback-notification-transaction.svg](../../assets/05-06-feedback-notification-transaction.svg) | [分冊06](06-feedback-notifications.md) 4.6節        |
+| 05-07 通知一覧のカーソル取得と認可                     | [05-07-notification-pagination.svg](../../assets/05-07-notification-pagination.svg)                     | [分冊06](06-feedback-notifications.md) 15.5節       |
+| 05-08 退会再認証の試行枠予約                           | [05-08-deletion-rate-limit.svg](../../assets/05-08-deletion-rate-limit.svg)                             | [分冊09](09-account-deletion.md) 17.13節            |
+| 05-09 退会C案の再認証と削除Tx                          | [05-09-account-deletion-transaction.svg](../../assets/05-09-account-deletion-transaction.svg)           | [分冊09](09-account-deletion.md) 17.17節            |
 
 図解は現行の設計を説明するものであり、実装済み・競合検証済みを示さない。未決定のSQL・ロック順・運用値は本文と実装計画を優先する。仕様変更時は元Figmaフレームと同名SVGを更新する。図解の表示はGitHub上で確認する。
 
