@@ -5,7 +5,10 @@ import { getBook } from "@/features/books/services/get-book.ts";
 import type { BookDetailResponse } from "@/features/books/types.ts";
 import { getOwnReadingRecords } from "@/features/books/services/get-own-reading-records.ts";
 import { toBookApiErrorResponse } from "@/features/books/http-errors.ts";
-import { createBookRegistrationProof } from "@/features/books/book-registration-proof.ts";
+import {
+    assertBookRegistrationProofKeyConfigured,
+    createBookRegistrationProof,
+} from "@/features/books/book-registration-proof.ts";
 
 export async function GET(
     request: Request,
@@ -82,6 +85,8 @@ export async function GET(
                 },
             );
         }
+
+        assertBookRegistrationProofKeyConfigured();
 
         // 検証済みのVolume IDを使用して書籍詳細を取得する。
         const googleVolumeId = parsedVolumeId.data;

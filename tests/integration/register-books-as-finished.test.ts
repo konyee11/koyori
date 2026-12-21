@@ -154,6 +154,7 @@ describe("読了本一括登録の実PostgreSQL結合", () => {
     }
 
     beforeEach(() => {
+        vi.stubEnv("BOOK_REGISTRATION_PROOF_SECRET", "ab".repeat(32));
         loadBook.mockReset();
         loadBook.mockImplementation(async ({ googleVolumeId }) => ({
             googleVolumeId,
@@ -171,6 +172,7 @@ describe("読了本一括登録の実PostgreSQL結合", () => {
     afterEach(async () => {
         for (const release of releaseExternalLoads.splice(0)) release();
         await Promise.all(pendingWork.splice(0));
+        vi.unstubAllEnvs();
         if (userIds.length) await db.delete(user).where(inArray(user.id, userIds.splice(0)));
         if (volumeIds.length)
             await db.delete(books).where(inArray(books.googleVolumeId, volumeIds.splice(0)));
@@ -263,6 +265,21 @@ describe("読了本一括登録の実PostgreSQL結合", () => {
             ]);
         },
     );
+
+    it("全冊トークン省略で署名鍵が未設定なら業務データを書かず予約枠を維持する", async () => {
+        vi.stubEnv("BOOK_REGISTRATION_PROOF_SECRET", undefined);
+        const userId = await createUser();
+        const ids = [newVolumeId(), newVolumeId()];
+
+        await expect(register(userId, ids)).rejects.toThrow(
+            "BOOK_REGISTRATION_PROOF_SECRET required",
+        );
+
+        expect(loadBook).not.toHaveBeenCalled();
+        expect(await readBooks(ids)).toEqual([]);
+        expect(await readRecords(userId)).toEqual([]);
+        expect(await readQuota(userId)).toBe(2);
+    });
 
     it("外部検証が失敗すれば業務データを書かず予約した枠は維持する", async () => {
         const userId = await createUser();

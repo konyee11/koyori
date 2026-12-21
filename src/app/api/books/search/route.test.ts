@@ -66,6 +66,7 @@ describe("GET /api/books/search", () => {
     });
 
     it("未認証なら入力を検証せず401を返す", async () => {
+        vi.stubEnv("BOOK_REGISTRATION_PROOF_SECRET", undefined);
         getSession.mockResolvedValueOnce(null);
         const request = createRequest("startIndex=invalid");
 
@@ -80,6 +81,7 @@ describe("GET /api/books/search", () => {
     it.each(["", "q=books&startIndex=11", "q=books&q=other", "q=books&userId=other"])(
         "不正な検索条件（%s）では利用枠を消費せず400を返す",
         async (query) => {
+            vi.stubEnv("BOOK_REGISTRATION_PROOF_SECRET", undefined);
             await expectError(await GET(createRequest(query)), 400, "VALIDATION_ERROR");
             expect(getSession).toHaveBeenCalledBefore(validateInput);
             expect(reserveRequest).not.toHaveBeenCalled();
@@ -89,6 +91,7 @@ describe("GET /api/books/search", () => {
     );
 
     it("利用枠はセッション本人のIDで予約し、枠なしの場合は429を返す", async () => {
+        vi.stubEnv("BOOK_REGISTRATION_PROOF_SECRET", undefined);
         reserveRequest.mockResolvedValueOnce(false);
 
         await expectError(await GET(createRequest()), 429, "RATE_LIMITED");
@@ -172,12 +175,17 @@ describe("GET /api/books/search", () => {
         },
     );
 
-    it("署名鍵が未設定なら書誌を含まない500を返す", async () => {
-        vi.stubEnv("BOOK_REGISTRATION_PROOF_SECRET", undefined);
-        search.mockResolvedValueOnce({ items: [book], startIndex: 0, nextStartIndex: null });
+    it.each([
+        ["未設定", undefined],
+        ["不正", "invalid-test-key"],
+    ])("検索結果が0件になる条件でも署名鍵が%sなら500を返す", async (_label, key) => {
+        vi.stubEnv("BOOK_REGISTRATION_PROOF_SECRET", key);
 
         const body = await expectError(await GET(createRequest()), 500, "INTERNAL_ERROR");
 
+        expect(reserveRequest).toHaveBeenCalledExactlyOnceWith(userId, 1);
+        expect(search).not.toHaveBeenCalled();
+        expect(readRecords).not.toHaveBeenCalled();
         expect(JSON.stringify(body)).not.toContain("BOOK_REGISTRATION_PROOF_SECRET");
     });
 

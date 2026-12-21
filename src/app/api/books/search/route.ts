@@ -4,7 +4,10 @@ import { reserveBookApiQuota } from "@/features/books/services/reserve-book-api-
 import { searchBooks } from "@/features/books/services/search-books";
 import { getOwnReadingRecords } from "@/features/books/services/get-own-reading-records";
 import { toBookApiErrorResponse } from "@/features/books/http-errors";
-import { createBookRegistrationProof } from "@/features/books/book-registration-proof";
+import {
+    assertBookRegistrationProofKeyConfigured,
+    createBookRegistrationProof,
+} from "@/features/books/book-registration-proof";
 import type { BookSearchResponse } from "@/features/books/types";
 
 /**
@@ -81,6 +84,8 @@ export async function GET(request: Request): Promise<Response> {
                 },
             );
         }
+
+        assertBookRegistrationProofKeyConfigured();
 
         // 書誌情報の取得
         const query = result.data.q;

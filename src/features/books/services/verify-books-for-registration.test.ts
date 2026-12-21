@@ -162,6 +162,19 @@ describe("verifyBooksForRegistration", () => {
         ]);
     });
 
+    it.each([
+        ["未設定", undefined, "BOOK_REGISTRATION_PROOF_SECRET required"],
+        ["不正", "invalid-test-key", "BOOK_REGISTRATION_PROOF_SECRET is invalid"],
+    ])("全冊トークン省略でも署名鍵が%sなら枠予約後に拒否する", async (_label, key, message) => {
+        vi.stubEnv(secretName, key);
+        const books = [{ volumeId: "volume-1" }, { volumeId: "volume-2" }];
+
+        await expect(verifyBooksForRegistration(userId, books)).rejects.toThrow(message);
+
+        expect(reserveQuota).toHaveBeenCalledExactlyOnceWith(userId, 2);
+        expect(loadBook).not.toHaveBeenCalled();
+    });
+
     it("署名鍵の設定異常を伝播し、外部再取得を開始しない", async () => {
         const books = [{ volumeId: "volume-1" }, provedBook("volume-2")];
         vi.stubEnv(secretName, "invalid-test-key");

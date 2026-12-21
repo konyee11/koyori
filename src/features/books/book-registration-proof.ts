@@ -65,6 +65,11 @@ export function verifyBookRegistrationProof(input: VerifyBookRegistrationProofIn
     return timingSafeEqual(receivedSignature, expectedSignature);
 }
 
+/** 書誌取得の前に、署名鍵が使用可能な設定であることを確認する。 */
+export function assertBookRegistrationProofKeyConfigured(): void {
+    getBookRegistrationProofKey();
+}
+
 // 秘密鍵を取得・検証し、16進数文字列をバイト列に変換する。
 function getBookRegistrationProofKey(): Buffer {
     const hexSecret = process.env.BOOK_REGISTRATION_PROOF_SECRET;

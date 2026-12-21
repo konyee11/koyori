@@ -1,7 +1,10 @@
 import { BookApiQuotaExceededError } from "@/features/books/errors";
 import type { BookRegistrationItem } from "@/features/books/registration-schema";
 import { reserveBookApiQuota } from "@/features/books/services/reserve-book-api-quota";
-import { verifyBookRegistrationProof } from "@/features/books/book-registration-proof";
+import {
+    assertBookRegistrationProofKeyConfigured,
+    verifyBookRegistrationProof,
+} from "@/features/books/book-registration-proof";
 import { getBook } from "@/features/books/services/get-book.ts";
 
 const MAX_CONCURRENT_REQUESTS = 5;
@@ -27,6 +30,8 @@ export async function verifyBooksForRegistration(
     if (!(await reserveBookApiQuota(userId, books.length))) {
         throw new BookApiQuotaExceededError();
     }
+
+    assertBookRegistrationProofKeyConfigured();
 
     // 全冊のうち有効なトークンを持たない書籍だけ抽出する
     const booksToRevalidate = books.filter((book) => {

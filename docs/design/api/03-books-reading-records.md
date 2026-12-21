@@ -220,7 +220,7 @@ type BookDetailResponse = BookDetail & OwnReadingRecord & BookRegistrationProof;
 #### レート制限
 
 1. P05で検索・詳細GETが共用する本人ID単位の固定窓を導入した。P06-Aでは一括登録も同じ窓を使う。最初の許可から60秒で最大30枠。GETは有効なセッションと入力の確認後に1枠、一括登録は事前確認後に登録対象冊数分を要求する。
-2. `reserveBookApiQuota`を`reserveBookApiQuota`に拡張・改名する。PostgreSQLの既存`book_api_rate_limits`で要求全枠を原子的に予約し、確定してから検証・Google Books呼び出しを行う。部分予約や、上流障害・業務失敗後の予約返却は行わない。
+2. `reserveBookApiRequest`を`reserveBookApiQuota`に拡張・改名する。PostgreSQLの既存`book_api_rate_limits`で要求全枠を原子的に予約し、確定してから検証・Google Books呼び出しを行う。部分予約や、上流障害・業務失敗後の予約返却は行わない。
 3. 残枠が要求枠未満なら、GETは`429 RATE_LIMITED`と`Retry-After: 60`、一括登録はActionResultの`RATE_LIMITED`。DB障害や予約結果不明は`INTERNAL_ERROR`（GETは500）。いずれもGoogle Books呼び出し・登録の業務書き込みを開始しない。
 
 テーブルと競合制御は[DB設計](../database.md)第4.4節を参照する。[ADR-023](../../adr/0023-book-api-rate-limits.md)の固定窓を[ADR-024](../../adr/0024-book-registration-proof.md)で拡張する。

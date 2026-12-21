@@ -74,6 +74,7 @@ describe("GET /api/books/volumes/[volumeId]", () => {
     });
 
     it("未認証なら不正なVolume IDでも入力検証を行わず401を返す", async () => {
+        vi.stubEnv("BOOK_REGISTRATION_PROOF_SECRET", undefined);
         getSession.mockResolvedValueOnce(null);
         const request = createRequest("不正");
 
@@ -96,6 +97,7 @@ describe("GET /api/books/volumes/[volumeId]", () => {
         { label: "クエリパラメータ", volumeId: book.googleVolumeId, query: "?userId=other" },
         { label: "値のないクエリパラメータ", volumeId: book.googleVolumeId, query: "?extra" },
     ])("$labelを拒否し、枠を使わず400を返す", async ({ volumeId, query }) => {
+        vi.stubEnv("BOOK_REGISTRATION_PROOF_SECRET", undefined);
         await expectError(
             await GET(createRequest(volumeId, query), contextWith(volumeId)),
             400,
@@ -108,6 +110,7 @@ describe("GET /api/books/volumes/[volumeId]", () => {
     });
 
     it("本人の利用枠が超過していれば429とRetry-Afterを返す", async () => {
+        vi.stubEnv("BOOK_REGISTRATION_PROOF_SECRET", undefined);
         reserveRequest.mockResolvedValueOnce(false);
 
         await expectError(
@@ -200,6 +203,9 @@ describe("GET /api/books/volumes/[volumeId]", () => {
             "INTERNAL_ERROR",
         );
 
+        expect(reserveRequest).toHaveBeenCalledExactlyOnceWith(userId, 1);
+        expect(loadBook).not.toHaveBeenCalled();
+        expect(readRecords).not.toHaveBeenCalled();
         expect(JSON.stringify(body)).not.toContain("BOOK_REGISTRATION_PROOF_SECRET");
     });
 
