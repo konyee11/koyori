@@ -245,7 +245,7 @@ erDiagram
 | `Block`                                  | `(blocker_user_id, blocked_user_id)`複合PK、`CHECK (blocker_user_id <> blocked_user_id)`、両User FKで退会時CASCADE                                                                   | ブロックの重複・自己ブロックを防ぎ、退会時に不要な関係を削除                                                   |
 | `DailyUsage`                             | `PRIMARY KEY (user_id, usage_date)`、`CHECK (published_count BETWEEN 0 AND 3)`。旧・受信日次カウンターは使用しない                                                                   | JST日付の公開数3通上限。受信組の開始上限は`DeliveryBatch`で別に保証する                                        |
 | `account_deletion_rate_limits`（補助表） | `user_id` PK/FK CASCADE、`attempt_count` CHECK 1〜5                                                                                                                                  | 本人の再認証試行枠。300秒固定窓はサービスとTxで制御                                                            |
-| `book_api_rate_limits`（補助表）         | `user_id` PK/FK CASCADE                                                                                                                                                              | 書籍検索・詳細GETで共用する本人の試行枠。60秒固定窓はDBの原子的な更新で制御（第4.4節）                         |
+| `book_api_rate_limits`（補助表）         | `user_id` PK/FK CASCADE                                                                                                                                                              | 書籍検索・詳細GETとP06-Aの一括登録で共用する本人枠。60秒固定窓をDBで原子的に更新（第4.4節）                    |
 
 ### 2.4 複合FKの参照関係（横断確認）
 
@@ -341,7 +341,7 @@ User・session・account・verification・rate_limitの完全な物理定義は`
 
 **遷移**：`step1 → step2`（STEP 1一括登録成功）、`step1 → completed`（STEP 1スキップ）、`step2 → completed`（STEP 2保存成功・スキップ）のみを通常操作として許可する。`completed`からの逆戻りは設けない。
 
-- STEP 1で確定した読了本の一括登録は**全件成功／全件失敗**とし、`onboarding_status = 'step2'`への更新も同一DBトランザクションで整合させる。既存の`ReadingRecord (user_id, book_id)` UNIQUEで競合重複を拒否する。1冊でも保存できなければ全件をロールバックし進捗は`step1`に留める。再試行・通信結果不明時の状態照会を含むAPI契約と具体SQLは詳細設計で決める。
+- STEP 1で確定した読了本の一括登録は**全件成功／全件失敗**とし、`onboarding_status = 'step2'`への更新も同一DBトランザクションで整合させる。既存の`ReadingRecord (user_id, book_id)` UNIQUEで競合重複を拒否する。1冊でも保存できなければ全件をロールバックし進捗は`step1`に留める。SQL手順と通信結果不明時の状態照会は第4.3節・書籍API設計第9.6節に従う。
 - STEP 2の`ProfileBook`作成・並び順設定と`onboarding_status = 'completed'`への更新は同一DBトランザクションで扱う。本人の`finished`記録・重複・最大10冊・`position`の妥当性を検証する。
 - STEP 1／2のスキップでは読書記録・名刺を作らず、現在の状態を検証して進捗のみを更新する。
 - 複数タブ・再送・通信断を考慮し、対象のUser行のロックと状態の条件付き更新を組み合わせ、旧状態からの不正遷移を拒否する。具体的なSQL・Better Auth連携は実DBテストで検証する。
@@ -427,26 +427,26 @@ Google Books API v1を**書籍検索・書誌表示の単独取得元として�
 
 ### 4.3 読了本の一括登録
 
-- オンボーディングSTEP 1と通常の`/books/search`に共通適用する。対象は本人に既存の`ReadingRecord`がない書籍のみで、`want_to_read`・`finished`の既存記録は新規登録処理で変更しない。既存の`want_to_read → finished`は読書リストのステータス更新処理で行い、`source_letter_id`を維持する。
-- サーバーで入力されたGoogle Volume ID、重複、Google Booksでの書誌照合、本人の既存読書記録、必要に応じてオンボーディング進捗を検証する。Google Books APIの呼び出しはDBトランザクションの外で行い、DB内で再度業務条件を確認する。
-- Bookの同一Volume IDを一意に管理したうえで、**一括のReadingRecord登録（およびSTEP 1の進捗更新）は1つのDBトランザクション**で扱う。1冊でも失敗すれば全件ロールバックし、一部成功を許容しない。登録対象のVolume ID重複は入力時にも防ぎ、別タブ・別端末との競合は`Book.google_volume_id`および`ReadingRecord(user_id, book_id)`のUNIQUE制約とトランザクションで拒否する。
-- STEP 1は読了記録1冊以上の全件登録成功と`onboarding_status = 'step2'`を同一トランザクションで確定し、失敗時は`step1`に留める。通常画面ではオンボーディング進捗に変更を加えない。
-- 通信断などで結果が不明なときは登録済み状態を再照会する。重複した読書記録の作成を防ぐことと、リクエスト単位で必ず同じ成功結果を返すことは区別する。新たなカラム・専用テーブルは追加しない。
-- **実装検証事項**：Bookの取得・作成に用いる競合安全なSQL、ロック順序、外部API障害時のエラー、保存直後の結果不明への対応、再試行時の返却形式はAPI設計と実DBテストで具体化する。
+1. 通常の`/books/search`とSTEP 1の共通処理で、本人状態と今回の登録対象の既登録を事前確認する。`verifyBooksForRegistration`で1〜10冊の全枠を予約する。署名付き検証トークンまたは必要時のGoogle Books再検証を業務Txの外で完了する（[書籍API設計](api/03-books-reading-records.md)第9.6・10.8節）。
+2. `registerBooksAsFinished`は業務Txで本人User行を先に`FOR UPDATE`で取得し、現在の進捗を再確認する。`registerBooksAsFinishedInTransaction`は同じTxで今回の登録対象Volume IDに対応する本人の既登録を再確認し、`want_to_read`または`finished`が1件でもあれば全件拒否する。対象外の書籍は判定に含めない。
+3. Volume IDを昇順に並べてBookを一括INSERTする。Bookの`google_volume_id`の競合にのみ`ON CONFLICT DO NOTHING`を使用し、既存分と並行挿入分を含む全Book IDを別SQLで取得する。Bookは既存の3列を使う。
+4. ReadingRecordを`status = 'finished'`、`source_letter_id = NULL`、DB時刻の`finished_at`で一括INSERTし、`RETURNING`で登録結果を取得する。ReadingRecordの`(user_id, book_id)`競合を無視せず、途中失敗とともに全件をロールバックする。
+5. STEP 1は同一Txで`onboarding_status = 'step2'`を確定する。通常登録は`completed`を確認し、進捗を変更しない。成功DTOはコミット確認後に返す。競合や通信結果不明時は、対象Volume IDの既存詳細GET（`GET /api/books/volumes/[volumeId]`）で本人の登録状態を再照会する。STEP 1は進捗も別途確認する。
 
-### 4.4 書籍GETレート制限補助表（`book_api_rate_limits`）
+### 4.4 書籍APIの本人単位レート制限補助表
 
-P05で、検索・詳細GET共通のカウンターを認証済み本人User IDごとに1行保持する。HTTP契約は[書籍API設計](api/03-books-reading-records.md)第10.4・10.7節、採用理由は[ADR-023](../adr/0023-book-api-rate-limits.md)に従う。
+P05で検索・詳細GETが共有する`book_api_rate_limits`を導入した。P06-Aでは同じ本人User IDの1行を一括登録にも共用する。既存の表・制約を再利用するためマイグレーションは不要。HTTP・Action契約は[書籍API設計](api/03-books-reading-records.md)第9.6・10.4・10.7節を参照する。
 
 | カラム              | 型            | NULL | 制約・用途                                   |
 | ------------------- | ------------- | ---- | -------------------------------------------- |
 | `user_id`           | `text`        | 不可 | PK。共有`user.id`へのFK、`ON DELETE CASCADE` |
-| `window_started_at` | `timestamptz` | 不可 | 現在の固定ウィンドウの開始時刻               |
-| `request_count`     | `integer`     | 不可 | 現在の固定ウィンドウで予約済みの回数。1〜30  |
+| `window_started_at` | `timestamptz` | 不可 | 現在の固定窓の開始時刻                       |
+| `request_count`     | `integer`     | 不可 | 現在の固定窓で予約済みの枠数。1〜30          |
 
-- 行がなければ現在時刻を開始時刻として1回目を記録する。開始時刻から60秒未満かつ30回未満なら同じ窓で1加算する。60秒以上経過していれば、開始時刻を更新し1回目として予約する。窓内で30回に達した後の拒否では時刻・回数を更新しない。
-- `user_id`の一意性を同期点とし、条件付きUPSERT等の原子的な更新で、行の新規作成・加算・窓の切り替えを競合安全に行う。同じユーザーの同時要求では、競合解決後の行を基準に許可を確定する。時間の比較にはDBの時刻を用いる。許可枠を確定した後にTx外でGoogle Booksを呼び、上流障害による枠の巻き戻しは行わない。
-- 実PostgreSQLで、別接続からの初回作成・上限到達・窓の切り替え、検索と詳細の枠共有、異なるユーザーの独立性、退会時のCASCADEと予約との競合を確認する。スキーマ追加と実DB検証はP05の後続実装で行う。
+- `reserveBookApiQuota`はGETの1枠または登録冊数分を、独立した短いTxで原子的に予約する。初回行・競合の同期点は`user_id`の一意性。カウンター行のロック取得後にDB時刻を一度評価し、同じ値で窓の期限と次の開始時刻を判定する。
+- 初回または60秒以上経過した窓は要求枠数で開始する。有効な窓は予約済み枠と要求枠の合計が30以下の場合だけ加算する。拒否では加算・部分予約・窓延長を行わない。予約を確認できなければ内部エラーとし、外部通信や登録を行わない。
+- 予約は外部通信および登録の業務Txに先行してコミットする。署名検証で外部通信を省いた書籍も予約数に含め、後続が失敗しても枠を返却しない。
+- P05のGET側の検証記録は[Issue #59](https://github.com/konyee11/koyori/issues/59)を参照する。P06-AではGETと複数枠登録の混在・競合、残枠不足、ロック待機中の窓切り替え、本人分離・退会CASCADEを実PostgreSQLで検証する。
 
 ---
 
@@ -1082,7 +1082,7 @@ WHERE r.user_id = stale.user_id;
 | `Feedback`                                                        | 送信者または受信者が本人なら削除                      | 両User FK CASCADE、第7.1節                        |
 | `Notification`                                                    | 本人宛てを削除。本人発生の他人宛てはactor参照をNULL化 | 第7.2節                                           |
 | `Block`・`DailyUsage`・`account_deletion_rate_limits`             | 本人に属する行をCASCADE削除                           | 第9章・第10.1節                                   |
-| `book_api_rate_limits`                                            | 本人の書籍GETのカウンターをCASCADE削除                | 第4.4節                                           |
+| `book_api_rate_limits`                                            | 本人の書籍API共通カウンターをCASCADE削除              | 第4.4節                                           |
 | `Letter`                                                          | User削除に先行して匿名化。世代骨格・Book参照を維持    | 第5章、ADR-009                                    |
 | `Book`                                                            | 維持                                                  | 書籍は共有データ、第4.1節                         |
 
@@ -1122,6 +1122,7 @@ WHERE r.user_id = stale.user_id;
 | 感想送信                 | 送受信者UserをID昇順で`FOR NO KEY UPDATE` → `ReadingRecord FOR UPDATE` → `Letter FOR UPDATE` | `Feedback`＋通知条件を満たす場合の`Notification`                   |
 | 名刺追加・解除・並び替え | 本人`User`を最初にFOR UPDATE、所有・読了・上限・集合一致を操作に応じて検証                   | 欠番がある追加・解除・並び替えは全件DELETE＋再INSERT。追加は末尾へ |
 | 読書記録削除             | 本人`User`を最初にFOR UPDATE→対象ReadingRecordロック・本人所有再検証                         | ReadingRecord削除・名刺CASCADE・感想参照のみNULL化                 |
+| 読了本一括登録           | 本人User `FOR UPDATE` → 進捗・対象書籍の既登録を再確認 → Volume ID昇順でBook INSERT          | ReadingRecord一括INSERT。STEP 1は進捗更新も同じTx                  |
 | 通常読了                 | 本人User `FOR NO KEY UPDATE` → ReadingRecordロック                                           | 読了更新＋条件を満たす場合の通知                                   |
 | ブロック登録・解除       | ブロック者User `FOR NO KEY UPDATE`                                                           | Block INSERT／DELETE                                               |
 | STEP 2保存               | 本人User `FOR UPDATE` → 現行進捗・読了資格・順序の確認                                       | 名刺の一括保存＋進捗更新                                           |

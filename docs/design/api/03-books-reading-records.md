@@ -7,18 +7,18 @@
 
 ## 9. 読書記録APIの詳細設計（2026-11-24精査）
 
-> 本章の操作・通知・DB制約は要件定義第8章、画面設計3章、DB設計のReadingRecord詳細に準拠。関数名・未確定の個別DTO・レスポンス名は提案であり、共通ActionResultと業務仕様は確定済み。mainの実装・検証状況は第10.12節を参照。
+> 本章の操作・通知・DB制約は要件定義第8章、画面設計3章、DB設計のReadingRecord詳細に準拠。共通ActionResultと業務仕様は確定済み。P06-Aの登録入口とDTOは第9.6節の確定契約に従い、その他の未確定の関数名・DTOは設計案とする。mainの実装・検証状況は第10.12節を参照。
 
 ### 9.1 操作一覧
 
-| 関数名（案）                  | 実装入口                                 | 入力                                                                           | 役割                                 |
-| ----------------------------- | ---------------------------------------- | ------------------------------------------------------------------------------ | ------------------------------------ |
-| `getReadingRecords`           | Server Componentから呼ぶサーバー側クエリ | `status: "want_to_read" \| "finished"`、推薦元フィルター（任意、既定はすべて） | 本人の読書リストを状態・推薦元で取得 |
-| `getReadingRecordDetail`      | サーバー側クエリ                         | `readingRecordId: string`                                                      | 本人の書籍詳細・状態を取得           |
-| `getSourceLetterForRecord`    | サーバー側クエリ                         | `readingRecordId: string`                                                      | 本人が登録した推薦元手紙の再閲覧     |
-| `finishReadingRecordAction`   | Server Action                            | `{ readingRecordId: string }`                                                  | 読書リストからの通常の読了登録       |
-| `deleteReadingRecordAction`   | Server Action                            | `{ readingRecordId: string }`                                                  | 読書記録を削除                       |
-| `registerFinishedBooksAction` | Server Action                            | `{ volumeIds: string[] }`                                                      | 通常の書籍検索から読了本を一括登録   |
+| 関数名（案）                    | 実装入口                                 | 入力                                                                           | 役割                                 |
+| ------------------------------- | ---------------------------------------- | ------------------------------------------------------------------------------ | ------------------------------------ |
+| `getReadingRecords`             | Server Componentから呼ぶサーバー側クエリ | `status: "want_to_read" \| "finished"`、推薦元フィルター（任意、既定はすべて） | 本人の読書リストを状態・推薦元で取得 |
+| `getReadingRecordDetail`        | サーバー側クエリ                         | `readingRecordId: string`                                                      | 本人の書籍詳細・状態を取得           |
+| `getSourceLetterForRecord`      | サーバー側クエリ                         | `readingRecordId: string`                                                      | 本人が登録した推薦元手紙の再閲覧     |
+| `finishReadingRecordAction`     | Server Action                            | `{ readingRecordId: string }`                                                  | 読書リストからの通常の読了登録       |
+| `deleteReadingRecordAction`     | Server Action                            | `{ readingRecordId: string }`                                                  | 読書記録を削除                       |
+| `registerBooksAsFinishedAction` | Server Action                            | `RegisterBooksAsFinishedInput`（第9.6節）                                      | 通常の書籍検索から読了本を一括登録   |
 
 入力のUUID、配列、Volume IDはZod等で検証する。本人ID・推薦元ID・読了登録日時・通知先はクライアント指定を信用せずサーバーで取得する。通常の読取・更新は本人認証とオンボーディング完了が必要。非公開対象の不存在／他人所有は共通NOT_FOUND（ADR-013）。入口での確認とTx内での最新状態の再検証を区別する。
 
@@ -73,24 +73,57 @@ type FinishReadingRecordInput = {
 - 既存通知、公開Letterと世代関係、過去の配信履歴は削除しない。Bookも削除しない。現存ReadingRecordを集計する読者数・読了者数から除外される。再登録は新しい記録とし、旧推薦元・名刺を自動復元しない。
 - 成功したブラウザでは、対象の未送信感想本文のローカル退避を消去する。別端末のブラウザ保存領域は遠隔削除できない。
 
-### 9.6 通常の読了本一括登録：`registerFinishedBooksAction`
+### 9.6 通常の読了本一括登録
 
-![書籍検証と読了本一括登録](../../assets/05-01-bulk-book-registration.svg)
+[Issue #61](https://github.com/konyee11/koyori/issues/61)（P06-A）で、通常登録のServer Actionと、後続のSTEP 1で再利用する共通処理を整備する。本節と第10.8節が確定契約。採用理由は[ADR-024](../../adr/0024-book-registration-proof.md)を参照する。
 
-[Figmaで図解を開く](https://www.figma.com/design/KROfa706Bbd94jlRttIjDu?node-id=51-3)
+> 旧[図解05-01（SVG）](../../assets/05-01-bulk-book-registration.svg)・[Figma原図](https://www.figma.com/design/KROfa706Bbd94jlRttIjDu?node-id=51-3)は、全冊のGoogle Books再照会と通常登録のロック方式が未確定だった時点の資料。本節で確定した署名検証、必要時の再照会、共通利用枠、登録上限と本人User先行ロックを図には未反映。実装時は本文を優先する。
 
 ```typescript
-type RegisterFinishedBooksInput = {
-    volumeIds: string[];
+type RegisterBooksAsFinishedInput = {
+    books: Array<{ volumeId: string; registrationProof?: string }>;
+};
+
+type RegisteredFinishedBook = {
+    volumeId: string;
+    readingRecordId: string;
+    readingStatus: "finished";
 };
 ```
 
-- 画面はGoogle Volume IDだけを送信する。サーバー側で書籍の存在・形式を確認し、必要なBook行を解決する。書名や表紙をクライアントから受け取って正本扱いしない。
-- 本人にまだReadingRecordがない書籍のみ`source_letter_id=NULL`の`finished`を新規作成し、`finished_at`をDB時刻で設定する。入力は1冊以上・重複なし。既存`want_to_read`と`finished`は**変更しない**。入力に既存記録が1件でも含まれる場合は全件失敗とし、既存分を飛ばして部分成功させない（BR-45・第10.8節）。推薦通知は作らない。
-- `Book.google_volume_id`と`ReadingRecord(user_id, book_id)`のUNIQUE制約を併用する。
-- すべてのINSERTを**単一DBトランザクション**で実行する。1冊でも失敗なら全件ロールバック、部分成功なし。外部Google Books APIの待機はDBトランザクションの外側で行う。
-- 成功時は検索画面に留まり、検索語・検索結果を保持して選択を解除。失敗時は選択を保持し再試行できるようにする。
-- オンボーディングSTEP 1は同じ登録ロジックを再利用しても、`user.onboarding_status = step2`の更新まで一括確定する**別のアクション**とする。通常検索で進捗を変えない。STEP 1では本人Userを最初にFOR UPDATEでロックし、step1を再検証して保存と進捗変更を一括コミットする（第11.3節）。外部検証中のスキップ・退会等をDB処理時に再検証する。
+- `books`は1〜10冊、Volume IDは重複不可。各IDは第10章と同じ1〜128文字の半角英数字・`_`・`-`で、`registrationProof`は任意の文字列、入力上限128文字。Zodで型・件数・重複・項目を検証する。本人ID、進捗、読了日時、推薦元、書誌は登録入力に含めない。
+- 今回の登録対象Volume IDに対応する本人の`want_to_read`または`finished`が1件でもあれば全件失敗。対象外の書籍の記録は判定に含めない。通常登録は`completed`の本人のみ許可し、進捗を変えない。STEP 1の別入口は`step1`の本人を許可し、登録と`step2`への進捗更新を同一Txで確定する。Action同士の呼び出しは行わない（分冊02第11.3節）。
+
+#### 処理の責務
+
+| 関数                                   | 責務                                                                                                                                                 |
+| -------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `registerBooksAsFinishedAction`        | 本人認証、通常登録の進捗確認、Zod入力検証、結果・エラーのActionResult変換                                                                            |
+| `registerBooksAsFinished`              | 業務全体を統括する。本人の現在状態と対象書籍の既登録を事前確認し、書籍検証を委ねる。業務Txを管理し、Tx内で本人User行を先にロックして進捗を再確認する |
+| `verifyBooksForRegistration`           | `reserveBookApiQuota`で全冊分を予約し、業務Tx外で全冊を署名付きトークンまたは必要時の`getBook`で検証する（第10.8節）                                 |
+| `reserveBookApiQuota`                  | 本人の共通利用枠を要求した冊数分まとめて予約。GETでは1枠（第10.4節）                                                                                 |
+| `registerBooksAsFinishedInTransaction` | 本人Userロックと進捗確認を済ませた呼び出し元の`tx`で、対象書籍の既登録を再確認し、Book・ReadingRecordを一括登録する。自らTxを開始・コミットしない    |
+
+1. Actionの検証後、`registerBooksAsFinished`は本人状態と対象書籍の既登録を事前確認する。`verifyBooksForRegistration`が冊数分を別Txで予約し、業務Txの外で全冊の書籍検証を終える。
+2. `registerBooksAsFinished`は業務Txを開始し、本人User行を最初に`FOR UPDATE`でロックして進捗を再検証する。続いて同じTxで`registerBooksAsFinishedInTransaction`を呼ぶ。登録関数は対象書籍の本人の既登録を再確認し、Volume ID昇順でBookを一括INSERTする。BookのVolume ID競合にのみ`ON CONFLICT DO NOTHING`を適用する。別SQLで既存分を含む全Book IDを取得する。続いてReadingRecordを一括INSERTし、`RETURNING`で新規記録を得る（[DB設計](../database.md)第4.3節）。
+3. ReadingRecordは`finished`、`source_letter_id = NULL`、`finished_at`はDB時刻。通知は生成しない。ReadingRecordの競合を無視せず、途中失敗はBook・ReadingRecord、およびSTEP 1の進捗更新を全件ロールバックする。
+
+#### 成功・エラー契約
+
+通常登録の返却型は `ActionResult<RegisteredFinishedBook[]>`。コミット成功を確認してから`volumeId`・`readingRecordId`・`readingStatus`を返す。画面は検索結果を保持し、返却DTOで本人の状態を更新して選択を解除できる。登録成功の確認だけを目的にGoogle Booksを再取得する必要はない。
+
+| 既存のコード           | 条件                                                                |
+| ---------------------- | ------------------------------------------------------------------- |
+| `UNAUTHENTICATED`      | 有効なセッションがない                                              |
+| `ONBOARDING_REQUIRED`  | 現在の進捗が操作の許可条件を満たさない                              |
+| `VALIDATION_ERROR`     | 入力の型・件数・長さ・Volume ID・重複が不正                         |
+| `CONFLICT`             | 対象書籍の本人の既登録、または同じ本人・書籍のReadingRecord挿入競合 |
+| `NOT_FOUND`            | 必要時の`getBook`で対象書籍が存在しない                             |
+| `RATE_LIMITED`         | Koyori側の共通利用枠が要求冊数に足りない                            |
+| `UPSTREAM_UNAVAILABLE` | Google側の429、タイムアウト、通信障害、不正応答など                 |
+| `INTERNAL_ERROR`       | 署名鍵設定不備、利用枠予約の確認不能、その他の内部障害              |
+
+失敗時は選択を保持する。競合または結果不明時は、対象Volume IDを既存の詳細GET（`GET /api/books/volumes/[volumeId]`）で再照会し、本人の`readingStatus`と`readingRecordId`を確認する。STEP 1では進捗も既存の進捗取得で確認する。再照会が失敗した場合は最新状態を未確認として扱う。確認できた現在状態は今回の要求のコミットを証明しないため、成功を断定せず、自動再送しない。応答・ログには秘密鍵、トークン値、上流応答の生データや内部例外の詳細を含めない。
 
 ### 9.7 主なテスト（未実施）
 
@@ -113,21 +146,21 @@ type RegisterFinishedBooksInput = {
 - Issue #16ではReadingRecordの6カラム・3 UNIQUE・状態／日時CHECK・User／Book FK・マイグレーション・実DBテストを扱う。2026-11-28に[PR #22](https://github.com/konyee11/koyori/pull/22)のmain反映とIssue #16の完了を確認した。推薦元の必須複合FK2本は[Issue #21](https://github.com/konyee11/koyori/issues/21)で追加・検証する。
 - 参照先Letter／ReceivedLetterがないため、複合FK `(source_letter_id, book_id) → Letter(id, book_id)` と `(user_id, source_letter_id) → ReceivedLetter(user_id, letter_id)` は後続で必ず追加する。MATCH SIMPLEによるNULL許容と、非NULLの場合の書籍一致・本人の配信履歴を検証する。**両FKの追加・実DB検証まで非NULL推薦元を書き込む業務処理を実装・公開しない**。確定制約をMVPから削除しない。
 - Bookの3列構成を維持し、外部書誌の恒久保存を増やさない。退会に伴う物理削除順・一部FKのON DELETEはDB設計第10・14章の実装前判断事項を維持する。
-- 次の機能は実装計画とIssueに従う。書籍GET入口・本人状態付与・一括登録のService／ActionとUIを順次接続する。共通ActionResult・9種類のAppErrorCodeは分冊01第3章で確定済み。書籍GETの成功型・エラー割当ては第10章に従い、更新系は各操作で定める。
+- 次の機能は実装計画とIssueに従う。P05で完成した書籍GETと本人状態付与を基盤とし、P06で一括登録のService／ActionとUIを順次接続する。共通ActionResult・9種類のAppErrorCodeは分冊01第3章で確定済み。書籍GETの成功型・エラー割当ては第10章に従い、更新系は各操作で定める。
 
 ## 10. Google Books API連携の詳細設計（2026-11-21・GET Route Handler確定）
 
 > **確定済みの要件**：Google Books API v1だけを書誌検索・表示に利用。BookはUUID、Google Volume ID、作成日時のみを保存。オンボーディングSTEP 1／通常書籍検索は「検索ボタン・Enterで明示検索」「初回10件・もっと見るで10件ずつ」「検索結果と選択状態を分離」。一括登録は全件成功・全件失敗。受信未開封の書誌・本文は非公開。
 >
-> **2026-11-21確定（A案）**：書籍検索・検索結果詳細は**GET Route Handler**、初期表示・読書リストの読み取りは**Server Component→Book Service**、一括登録は**Server Actions→Reading Service**。独立APIサーバーは追加しない。**実装状況**：Book ServiceはIssue #14で実装済み（第10.12節）。現行の外部fetchタイムアウトは8秒。Issue #59・TASK 04で両GETの入出力・HTTP応答・レート制限・キャッシュ方針を確定した。一括登録件数と外部検証の総時間はP06の実装判断とする。
+> **2026-11-21確定（A案）**：書籍検索・検索結果詳細は**GET Route Handler**、初期表示・読書リストの読み取りは**Server Component→Book Service**、一括登録は**Server Actions→Reading Service**。独立APIサーバーは追加しない。**実装状況**：Book ServiceはIssue #14で実装済み（第10.12節）。現行の外部fetchタイムアウトは8秒。Issue #59・TASK 04で両GETの入出力・HTTP応答・レート制限・キャッシュ方針を確定した。P06-Aの登録上限・外部通信・署名検証の確定仕様は第9.6・10.8節を参照する。
 
 ### 10.1 利用する外部API（確定済み）
 
-| 用途                                       | Google Books API v1                                          | 注意                                              |
-| ------------------------------------------ | ------------------------------------------------------------ | ------------------------------------------------- |
-| 書籍検索                                   | `GET https://www.googleapis.com/books/v1/volumes`            | `q`必須、`startIndex=0,10,20...`、`maxResults=10` |
-| 検索結果からの詳細表示・書籍登録前のID検証 | `GET https://www.googleapis.com/books/v1/volumes/{volumeId}` | サーバーで実在性・Volume ID・必須書名を検証       |
-| 読書リスト／手紙等の書誌表示               | 上記`volumes.get`を共通Book Serviceから使用                  | 取得失敗時もReadingRecord・Letterを保持           |
+| 用途                                             | Google Books API v1                                          | 注意                                              |
+| ------------------------------------------------ | ------------------------------------------------------------ | ------------------------------------------------- |
+| 書籍検索                                         | `GET https://www.googleapis.com/books/v1/volumes`            | `q`必須、`startIndex=0,10,20...`、`maxResults=10` |
+| 検索結果からの詳細表示・登録時に必要な外部再検証 | `GET https://www.googleapis.com/books/v1/volumes/{volumeId}` | サーバーで実在性・Volume ID・必須書名を検証       |
+| 読書リスト／手紙等の書誌表示                     | 上記`volumes.get`を共通Book Serviceから使用                  | 取得失敗時もReadingRecord・Letterを保持           |
 
 参照：[Google Books volumes.list](https://developers.google.com/books/docs/v1/reference/volumes/list)、[volumes.get](https://developers.google.com/books/docs/v1/reference/volumes/get)。
 
@@ -167,28 +200,30 @@ GET /api/books/volumes/OBM3AAAAIAAJ
 - 詳細エンドポイントは公開書誌に対する検索結果の詳細表示用。受信履歴とGoogle Volume IDの対応関係を未認可のユーザーに返さない。セッション認証は検索APIと共通にする。
 - APIキーは`GOOGLE_BOOKS_API_KEY`のような**サーバー環境変数**で保持する。Client Componentやレスポンス、ソースマップに含めない。Google側でも可能な範囲でキー利用範囲・API制限を設定する。
 
-#### 本人読書状態のHTTP DTO
+#### 本人読書状態のHTTP DTO（P06-A拡張後）
 
 ```typescript
 type OwnReadingRecord =
     | { readingStatus: null; readingRecordId: null }
     | { readingStatus: "want_to_read" | "finished"; readingRecordId: string };
 
+type BookRegistrationProof = { registrationProof: string };
+
 type BookSearchResponse = Omit<BookSearchResult, "items"> & {
-    items: Array<BookSearchItem & OwnReadingRecord>;
+    items: Array<BookSearchItem & OwnReadingRecord & BookRegistrationProof>;
 };
-type BookDetailResponse = BookDetail & OwnReadingRecord;
+type BookDetailResponse = BookDetail & OwnReadingRecord & BookRegistrationProof;
 ```
 
-本人記録がないときは両方`null`。存在するときは有効な読書状態と本人の記録IDを組にする。`BookSearchItem`・`BookSearchResult`・`BookDetail`は既存のBook Serviceの型を維持し、HTTP DTOへの変換時に本人状態を加える。
+本人記録がないときは両方`null`。存在するときは有効な読書状態と本人の記録IDを組にする。`BookSearchItem`・`BookSearchResult`・`BookDetail`は既存のBook Serviceの型を維持し、HTTP DTOへの変換時に本人状態と、P06-Aで正常な検証済み書籍への`registrationProof`を加える（第10.8節）。
 
 #### レート制限
 
-1. 有効なセッションの確認と入力検証後、上流呼び出し前に本人IDで試行枠を予約する。検索・詳細は同じカウンターを共有し、最初に許可した要求から60秒の固定ウィンドウで最大30回まで許可する。
-2. PostgreSQLの`book_api_rate_limits`で原子的に予約し、確定してからGoogle Booksを呼ぶ。上流障害が発生しても、許可済みの要求は消費済みとする。
-3. ウィンドウ内で30回を消費済みの場合は`429 RATE_LIMITED`と`Retry-After: 60`を返す。DB障害や予約結果不明で制限を確認できない場合は`500 INTERNAL_ERROR`を返す。いずれもGoogle Booksを呼ばない。
+1. P05で検索・詳細GETが共用する本人ID単位の固定窓を導入した。P06-Aでは一括登録も同じ窓を使う。最初の許可から60秒で最大30枠。GETは有効なセッションと入力の確認後に1枠、一括登録は事前確認後に登録対象冊数分を要求する。
+2. `reserveBookApiQuota`を`reserveBookApiQuota`に拡張・改名する。PostgreSQLの既存`book_api_rate_limits`で要求全枠を原子的に予約し、確定してから検証・Google Books呼び出しを行う。部分予約や、上流障害・業務失敗後の予約返却は行わない。
+3. 残枠が要求枠未満なら、GETは`429 RATE_LIMITED`と`Retry-After: 60`、一括登録はActionResultの`RATE_LIMITED`。DB障害や予約結果不明は`INTERNAL_ERROR`（GETは500）。いずれもGoogle Books呼び出し・登録の業務書き込みを開始しない。
 
-テーブルと競合制御は[DB設計](../database.md)第4.4節、採用理由は[ADR-023](../../adr/0023-book-api-rate-limits.md)を参照する。
+テーブルと競合制御は[DB設計](../database.md)第4.4節を参照する。[ADR-023](../../adr/0023-book-api-rate-limits.md)の固定窓を[ADR-024](../../adr/0024-book-registration-proof.md)で拡張する。
 
 ### 10.5 Book Serviceの責務
 
@@ -233,7 +268,7 @@ async function getBook(input: GetBookInput): Promise<unknown>;
 | 400  | `VALIDATION_ERROR`     | 検索語、ISBN、取得位置、Volume ID、未定義・重複パラメータなどの入力不正                      |
 | 401  | `UNAUTHENTICATED`      | セッションなし・無効・失効                                                                   |
 | 404  | `NOT_FOUND`            | 詳細取得の対象なし（Googleの詳細取得404）                                                    |
-| 429  | `RATE_LIMITED`         | Koyoriの固定ウィンドウの枠を消費済み。`Retry-After: 60`                                      |
+| 429  | `RATE_LIMITED`         | Koyoriの固定ウィンドウの残枠がない。`Retry-After: 60`                                        |
 | 500  | `INTERNAL_ERROR`       | 制限確認不能、本人状態の照会失敗、設定不備などの内部障害                                     |
 | 502  | `UPSTREAM_UNAVAILABLE` | Googleの不正JSON・不正スキーマ・詳細IDの不正または不一致、通信障害、上流5xx、検索時の404など |
 | 503  | `UPSTREAM_UNAVAILABLE` | Google側の429                                                                                |
@@ -243,13 +278,14 @@ async function getBook(input: GetBookInput): Promise<unknown>;
 - `AppErrorCode`の語彙を再利用する。Googleのエラー本文、APIキー、スタックトレース、無害化していないHTMLは返さない。上流障害が発生しても成立済みの読書記録・手紙・配信履歴などは保持する。
 - 両GETのRoute Handlerが返すすべてのHTTP応答に、成功・失敗を問わず`Cache-Control: private, no-store`を付ける。P05ではGoogle取得結果・HTTP DTOのキャッシュを導入しない。WAF等のアプリ到達前の応答は各基盤の契約に従う。
 
-### 10.8 登録時との連携と原子性
+### 10.8 署名付き書籍検証トークンと外部再検証
 
-- ブラウザが一括登録のServer Actionへ送るのは、重複のないGoogle Volume ID配列。書名・著者・表紙の入力値を信頼しない。
-- Server Actionでは各Volume IDを`volumes.get`で照合し、どれかが不正／取得失敗なら**DBトランザクション開始前に失敗**させる。入力選択は保持。
-- 全件の外部検証後、DB内で`Book.google_volume_id`と`ReadingRecord(user_id,book_id)`のUNIQUE制約・現在の登録状態を再確認し、必要なBook／ReadingRecordを**全件一括コミット**する。
-- 競合で1冊でも既存記録が見つかれば全件ロールバック。Google Books検索時点での「未登録」表示を確定根拠としない。
-- オンボーディングSTEP 1は「読了本登録＋進捗をstep2へ変更」を同じトランザクションで処理する別のAction。通常検索では進捗に触れない。
+- 検索・詳細GETはGoogle Booksの正常な応答から検証できた書籍ごとに`createBookRegistrationProof`で`registrationProof`を発行する。発行はHTTPレスポンス層で行い、Book Serviceの書誌型は維持する。
+- Node.js標準`crypto`のHMAC-SHA256を使用する。形式は`v1.<有効期限>.<署名>`、有効期限は発行から30分。署名対象は用途・バージョン・本人ID・Volume ID・有効期限とし、本人IDは認証済みセッションの値を使用する。境界が一意な直列化を定義し、発行と検証で共有する。
+- 環境ごとのサーバー専用`BOOK_REGISTRATION_PROOF_SECRET`を認証用秘密鍵と分離する。HMACに渡す秘密鍵は32バイト以上とし、未設定・32バイト未満・不正値などの設定異常は`INTERNAL_ERROR`（GETは500）。鍵の設定異常をトークンの無効扱いにして外部再検証へ進めない。
+- `verifyBookRegistrationProof`はバージョン、期限、本人・Volume IDへの結び付け、署名の一致を確認する。受信署名と計算した署名をバイト列として扱い、長さが一致する場合にNode.js標準`crypto.timingSafeEqual`で比較する。形式不正や長さ不一致はトークン無効とする。有効期限に達したトークンは期限切れ。入力上限内で無効・期限切れ・未取得のトークンに対応する書籍は`getBook`で再検証する。有効なトークンの書籍は再取得を省く。トークンが示すのは発行時の書誌検証であり、登録資格・現在の書籍の存在は保証しない。
+- `verifyBooksForRegistration`は検証を始める前に`reserveBookApiQuota`で全冊分の利用枠を予約する。予約を確定した後、再検証が必要な書籍だけを最大5件ずつ、最大2グループに分ける。各グループは`Promise.allSettled`で開始済みの全結果を待ち、1件でも失敗した場合は次グループと業務Txを開始しない。上流のタイムアウトは1件8秒、外部APIの自動再試行なし。これは登録全体のタイムアウト保証ではない。
+- 全冊を検証してから第9.6節の業務Txを開始する。利用枠予約のTxは外部通信前に終了する。書誌やトークンのDB保存、キャッシュ基盤、新規ライブラリは追加しない。GETの`Cache-Control: private, no-store`を維持する。
 
 ### 10.9 利用規約・キャッシュの公開前確認
 
@@ -283,7 +319,7 @@ async function getBook(input: GetBookInput): Promise<unknown>;
 11. リクエストURL・ログ・レスポンスにAPIキーを露出させない。SSRFを防止する。
 12. 外部利用規約に従うキャッシュ・表紙画像配信設定を本番公開前に確認する。
 
-#### TASK 04で追加する検証（未実施）
+#### P05・TASK 04で定めた検証項目
 
 | 観点             | 確認する内容                                                                                                                                                                                                                                                                                                |
 | ---------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -301,9 +337,9 @@ async function getBook(input: GetBookInput): Promise<unknown>;
 - Google Books API v1の単独採用、Bookの3カラム構成、初回10件・追加10件、書誌情報の保存制限、書籍登録の全件原子性は変更しない。
 - 両GETの方式・パスとP05のHTTP契約は第10.2〜10.7節で確定。内部Serviceの現行型・実装値は第10.12節に記録する。
 
-### 10.12 現行Book Serviceと検証状況（2026-11-24）
+### 10.12 Book ServiceとP05までの実装・検証記録
 
-[Issue #14](https://github.com/konyee11/koyori/issues/14)・[PR #15](https://github.com/konyee11/koyori/pull/15)（mainにマージ済み）の範囲。以下は実コードの確認結果であり、新規のAPI契約を確定するものではない。
+[Issue #14](https://github.com/konyee11/koyori/issues/14)・[PR #15](https://github.com/konyee11/koyori/pull/15)（mainにマージ済み）の範囲。下のBook Serviceの責務とIssue #14の検証記録は当時の確認結果。P05の実装・検証は[Issue #59](https://github.com/konyee11/koyori/issues/59)・[PR #60](https://github.com/konyee11/koyori/pull/60)に記録する。
 
 | ファイル（src/features/books/以下） | 現在の責務                                                                                                                                                                                                      |
 | ----------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -316,21 +352,21 @@ async function getBook(input: GetBookInput): Promise<unknown>;
 
 Service内のGoogleBooksErrorCodeはINVALID_INPUT、CONFIGURATION_ERROR、NOT_FOUND、RATE_LIMITED、UPSTREAM_ERROR、TIMEOUT、NETWORK_ERROR、INVALID_RESPONSE。これは共通AppErrorCodeとは別の内部分類であり、外部応答本文・秘密情報を含めずに入口で安全なエラーへ変換する。Googleの不正JSON・不正スキーマ・詳細ID不一致はINVALID_RESPONSE。現行のタイムアウトは個別外部リクエストの値で、一括登録全体の実行時間保証ではない。
 
-**実装済みと未実装の境界**：Book Serviceは認証・DB読書状態を扱わない。GET Route Handlerはmainに存在せず、セッション認証、本人readingStatus付与、HTTPエラー変換、アプリ側レート制限は後続。通常読書リスト／詳細のServer Componentは内部Serviceを直接使い、自アプリHTTPへの不要な往復を行わない。書籍一括登録のActionは外部実在性確認後に短いDB Txを開始する。
+**P05完了時点**。検索・詳細GETのセッション認証、本人状態付与、HTTPエラー変換、本人単位の利用枠はmain（`298c5fc`）に反映済み。通常読書リスト／詳細のServer Componentは内部Serviceを直接使う方針。署名付きトークン・一括登録はP06-A、画面接続はP06の後続対象。
 
 | 検証項目                           | 実施状況・証拠                                                                                                                                                                                                                                    |
 | ---------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | 外部応答モックの単体テスト         | Issue #14に検索・詳細・正規化・異常系の成功記録。リダイレクト拒否追加時51件成功、その後の最大10件テスト追加も全件成功報告あり                                                                                                                     |
 | 型検査・Lint・Prettier・CI         | PR #15、GitHub Actions run #14成功記録あり                                                                                                                                                                                                        |
-| 実際のGoogle APIキー・通信・実画像 | 未検証。モックの成功を実通信成功と扱わない                                                                                                                                                                                                        |
+| 実際のGoogle APIキー・通信・実画像 | Issue #14時点では未検証。P05で検索・詳細の実通信を検証（Issue #59・PR #60）。画像実環境の確認とは区別する                                                                                                                                         |
 | 取得位置20までの継続               | 個別テストで直接確認していない旨をIssue #14に記録                                                                                                                                                                                                 |
 | ReadingRecord                      | 2026-11-28確認。[Issue #16](https://github.com/konyee11/koyori/issues/16)は[PR #22](https://github.com/konyee11/koyori/pull/22)でmainに反映済み。推薦元の必須複合FK2本は[Issue #21](https://github.com/konyee11/koyori/issues/21)で追加・検証する |
-| GET入口・一括登録・UI・認証認可    | 未実装／未検証                                                                                                                                                                                                                                    |
+| GET入口・一括登録・UI・認証認可    | GET入口と認証認可はP05完了。一括登録・UIはP06の実装・検証対象                                                                                                                                                                                     |
 
 ### 10.13 残る実装判断と公開前検証
 
-- 一括登録件数と外部検証の総時間はP06で具体化する。P05の入力境界・10件固定・レート制限は第10.2〜10.4節の確定値に従う。
-- 検索・詳細GETのキャッシュ制御は第10.7節に従う。実画像配信元・URL形式・Next.js画像許可設定を検証し、外部書誌をプレーンテキストとして描画する。検索時に受け取るIDも登録時に再検証する。
+- P06-Aの一括登録件数・共通利用枠・個別タイムアウトは第9.6・10.4・10.8節に従う。配備先でActionの実行時間を確認する。
+- 検索・詳細GETのキャッシュ制御は第10.7節に従う。実画像配信元・URL形式・Next.js画像許可設定を検証し、外部書誌をプレーンテキストとして描画する。登録時には入力IDと検証トークンを検証し、必要な書籍だけを外部で再検証する。
 - 0件・欠損除外のみの0件・生候補0件による終端、0→10→20、別タブで既登録へ変わった場合、古い応答、Google側429とKoyori側429の区別をHTTP／UIで検証する。
 - 読了本一括登録は通常とSTEP 1で共通Serviceを再利用し、既登録1件で全件失敗、Bookの競合とReadingRecordの競合、途中例外、進捗との原子性・スキップとの競合を実PostgreSQLで確認する。書誌API通信はTx外。
 - 読了・削除・推薦元再閲覧は本人認可、BR-46との通知差、ADR-015と名刺CASCADE、Feedbackの列指定SET NULL、複合FK2本とロック順を後続機能で検証する。未実装の制約を完成扱いしない。

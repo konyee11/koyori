@@ -148,6 +148,8 @@ Issue #18の再設計を[画面設計](design/ui.md)と[ADR-020](adr/0020-routin
 
 ### P05｜認証画面・書籍GETと登録用の共通処理
 
+- 完了状況：[#59](https://github.com/konyee11/koyori/issues/59)はクローズ。[PR #60](https://github.com/konyee11/koyori/pull/60)をmain（`298c5fc`）に反映済み。
+
 - 対象：登録・ログイン・メール認証・再設定の共通UI接続、進捗ゲート、STEP 1スキップの共通ActionResult統一、GET /api/books/search・/api/books/volumes/[volumeId]。
 - 書籍：有効なセッションを必須とし、全進捗状態（`step1`・`step2`・`completed`）で検索・詳細GETを許可する。両GETの進捗確認は廃止し、STEP 2の画面、通常画面・更新系処理の進捗制御は維持する。TASK 04で確定した入力境界・10件ページング・HTTP契約に従う。検索・詳細のDTOに本人の`readingStatus`と`readingRecordId`を付け、各応答を`Cache-Control: private, no-store`とする。両GETで本人ID単位の60秒30回の固定窓を共有し、専用PostgreSQL補助表の枠確定後にGoogle Booksを呼ぶ。
 - 完了：既存の認証機能を維持して認証画面を共通UIに接続し、書籍検索・詳細取得APIを正式契約に従って実装・検証する。両GETは登録Serviceと接続できるDTOを返す。書籍検索・選択画面の実装と両GETへの接続はP06で行う。
@@ -156,10 +158,11 @@ Issue #18の再設計を[画面設計](design/ui.md)と[ADR-020](adr/0020-routin
 
 ### P06｜読了本登録・初回設定・読書管理基盤
 
-- 対象：通常利用とSTEP 1の書籍検索・選択画面の実装、P05の検索・詳細GETへの接続、外部検証→全件DB登録Service／Action、通常の読了本登録、読書リスト／詳細（本人）、STEP 1登録と進捗の原子性、ProfileBook・STEP 2選択／保存／スキップ。名刺はADR-015を維持する。
+- 対象：通常利用とSTEP 1の書籍検索・選択画面の実装、P05の検索・詳細GETへの接続、読了本の全件DB登録Service／Action、通常の読了本登録、読書リスト／詳細（本人）、STEP 1登録と進捗の原子性、ProfileBook・STEP 2選択／保存／スキップ。名刺はADR-015を維持する。
 - 完了：通常利用とSTEP 1の両画面で書籍を検索し、書誌詳細を確認して登録する本を選択できる。通常登録とSTEP 1で共通業務処理を使い、既登録を含む一括登録は全失敗。STEP 2の所有・読了・上限・位置・状態競合を実DBで検証。初回設定完了後に通常画面へ遷移する。
 - 読書記録の削除・読了・推薦元再閲覧は後続のP09〜P11で参照先・通知・保持条件と揃えて完成させる。未実装の推薦元FKやFeedback／ProfileBookの保持要件を無視した削除経路を作らない。
-- 参照：要件定義第5・8章、DB設計第4・8章、API分冊02・03・07。
+- P06-A（[#61](https://github.com/konyee11/koyori/issues/61)）。通常登録Action、STEP 1でも使う1〜10冊の共通登録処理、GETの署名付き書籍検証トークン、必要時の外部再検証、GET・登録共通の利用枠を整備する。書籍検索・選択UI、本棚、STEP 1の登録入口・進捗更新への接続、STEP 2はP06の後続工程。設計は確定済みで実装・検証は後続。
+- 参照：要件定義第5・8章、DB設計第4・8章、API分冊02・03・07、[ADR-024](adr/0024-book-registration-proof.md)。
 
 本棚のタブ・推薦元絞り込みと本人向け書籍詳細の基礎を整備する。既定は「読んでみる」／「すべて」。From / To全体は参照先の機能を揃えてP11で完成させる。
 

@@ -32,22 +32,25 @@ R2・CDN・Sentryは導入予定。契約内容・保護機能・無料利用枠
 
 ## 3. 環境変数と秘密情報
 
-| 環境変数                    | 区分   | 用途・適用先                                                                             |
-| --------------------------- | ------ | ---------------------------------------------------------------------------------------- |
-| `KOYORI_PREVIEW_DB_HOST`    | Config | Preview Neonの許可Directホスト名。Preview／Productionの両方に同じ基準値を設定する。      |
-| `KOYORI_PRODUCTION_DB_HOST` | Config | Production Neonの許可Directホスト名。Preview／Productionの両方に同じ基準値を設定する。   |
-| `DATABASE_URL`              | Secret | 各環境のNeonアプリ用Pooled接続URL。                                                      |
-| `BETTER_AUTH_SECRET`        | Secret | 各環境のBetter Authの署名等に使う秘密値。                                                |
-| `BETTER_AUTH_URL`           | Config | Productionで認証リンク等の基準となる保護付きアプリURL。Previewでは自動解決するため不要。 |
-| `RESEND_API_KEY`            | Secret | 各環境のメール送信用キー。                                                               |
-| `RESEND_FROM_EMAIL`         | Config | 各環境で使用を許可された送信元。                                                         |
-| `GOOGLE_BOOKS_API_KEY`      | Secret | 各環境の書誌Serviceがサーバー側で使用するキー。                                          |
+| 環境変数                         | 区分   | 用途・適用先                                                                              |
+| -------------------------------- | ------ | ----------------------------------------------------------------------------------------- |
+| `KOYORI_PREVIEW_DB_HOST`         | Config | Preview Neonの許可Directホスト名。Preview／Productionの両方に同じ基準値を設定する。       |
+| `KOYORI_PRODUCTION_DB_HOST`      | Config | Production Neonの許可Directホスト名。Preview／Productionの両方に同じ基準値を設定する。    |
+| `DATABASE_URL`                   | Secret | 各環境のNeonアプリ用Pooled接続URL。                                                       |
+| `BETTER_AUTH_SECRET`             | Secret | 各環境のBetter Authの署名等に使う秘密値。                                                 |
+| `BETTER_AUTH_URL`                | Config | Productionで認証リンク等の基準となる保護付きアプリURL。Previewでは自動解決するため不要。  |
+| `RESEND_API_KEY`                 | Secret | 各環境のメール送信用キー。                                                                |
+| `RESEND_FROM_EMAIL`              | Config | 各環境で使用を許可された送信元。                                                          |
+| `GOOGLE_BOOKS_API_KEY`           | Secret | 各環境の書誌Serviceがサーバー側で使用するキー。                                           |
+| `BOOK_REGISTRATION_PROOF_SECRET` | Secret | P06-A実装の配備時に使用する、書籍検証トークン専用のサーバー側署名鍵。環境ごとに分離する。 |
 
 許可ホストの2値は接続URLから独立した共通の基準情報として管理する。残る設定は対象環境ごとに管理し、資格情報は環境ごとに発行する。管理用Direct URLはローカルの移行設定に置き、Vercelに登録しない。
 
 Previewの認証基準URLはVercelのシステム環境変数 `VERCEL_BRANCH_URL` から `https://` 付きのURLを構築し、Better Authの `baseURL` に明示する。Vercelのシステム環境変数へのアクセスを有効にする。値が未設定または不正な場合は処理を停止する。旧Preview用の `BETTER_AUTH_URL` が残っていても優先しない。認証検証には当該ブランチのURLを使い、デプロイ固有URLでの認証は対象外とする。リクエスト由来のホスト名・任意のサブドメインの信頼は追加しない。Production、ローカル、E2Eの認証基準URLは従来どおり設定する。[Vercelのシステム環境変数](https://vercel.com/docs/environment-variables/system-environment-variables#vercel_branch_url)
 
 秘密情報を含むローカルファイルはGit管理対象外とし、権限を `600` にする。接続URL、秘密値、認証トークン、個人情報を文書・Issue・PR・ログに記録しない。
+
+P06-A配備時は認証用秘密鍵と別の`BOOK_REGISTRATION_PROOF_SECRET`を対象環境に設定する。HMACに渡す鍵は32バイト以上とする。未設定・32バイト未満・不正値は内部エラーとなる。切替後に旧鍵の発行分を検証できない場合は、登録時に対象書籍を外部再検証するため、一時的なGoogle Books利用量の増加を確認する。実環境の値や発行済みトークンをログ・文書・CI出力へ載せない。
 
 新旧の資格情報を併用できる場合は、①新規発行、②対象環境の設定更新、③保護付き再デプロイ、④動作確認、⑤旧資格情報の失効の順で行う。`BETTER_AUTH_SECRET` の変更は既存セッションや発行済みリンクの有効性に影響し得る。DBパスワード変更時は既存のPool接続と新規接続の両方を考慮する。いずれも旧デプロイの稼働や切り戻しへの影響を確認する。併用できない場合は切り替えと復旧の手順を事前に決める。漏洩時は被害抑制を優先し、必要に応じて先に失効する。新たな秘密管理サービスや自動ローテーションは導入しない。
 
