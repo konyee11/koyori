@@ -7,11 +7,11 @@ import { user } from "@/db/auth-schema";
 import { db } from "@/db/client";
 import { validateLocalDatabaseUrl } from "@/db/connection-guard.mts";
 import { bookApiRateLimits } from "@/db/schema";
-import { reserveBookApiRequest } from "@/features/books/services/reserve-book-api-request";
+import { reserveBookApiQuota } from "@/features/books/services/reserve-book-api-quota.ts";
 
 const databaseUrl = validateLocalDatabaseUrl(process.env.DATABASE_URL, "koyori_test");
 
-describe("reserveBookApiRequest", () => {
+describe("reserveBookApiQuota", () => {
     const createdUserIds: string[] = [];
 
     async function createUser() {
@@ -58,7 +58,7 @@ describe("reserveBookApiRequest", () => {
         const id = await createUser();
 
         expect(await readLimit(id)).toBeUndefined();
-        expect(await reserveBookApiRequest(id)).toBe(true);
+        expect(await reserveBookApiQuota(id, 1)).toBe(true);
         const first = await readLimit(id);
         expect(first).toMatchObject({
             userId: id,
@@ -67,14 +67,78 @@ describe("reserveBookApiRequest", () => {
         });
 
         for (let count = 2; count <= 30; count++) {
-            expect(await reserveBookApiRequest(id)).toBe(true);
+            expect(await reserveBookApiQuota(id, 1)).toBe(true);
         }
 
         const full = await readLimit(id);
         expect(full).toEqual({ ...first, requestCount: 30 });
-        expect(await reserveBookApiRequest(id)).toBe(false);
+        expect(await reserveBookApiQuota(id, 1)).toBe(false);
         expect(await readLimit(id)).toEqual(full);
     });
+
+    it("初回の複数枠を保存し、有効ウィンドウ内では開始時刻を維持して加算する", async () => {
+        const id = await createUser();
+
+        expect(await reserveBookApiQuota(id, 4)).toBe(true);
+        const first = await readLimit(id);
+        expect(first).toMatchObject({
+            userId: id,
+            requestCount: 4,
+            windowStartedAt: expect.any(Date),
+        });
+
+        expect(await reserveBookApiQuota(id, 6)).toBe(true);
+        expect(await readLimit(id)).toEqual({ ...first, requestCount: 10 });
+    });
+
+    it("1枠予約と複数枠予約が同じ窓を使い、枠不足なら残り枠を消費せず全拒否する", async () => {
+        const id = await createUser();
+
+        expect(await reserveBookApiQuota(id, 1)).toBe(true);
+        const first = await readLimit(id);
+        for (const count of [10, 10, 8]) {
+            expect(await reserveBookApiQuota(id, count)).toBe(true);
+        }
+        expect(await readLimit(id)).toEqual({ ...first, requestCount: 29 });
+
+        expect(await reserveBookApiQuota(id, 2)).toBe(false);
+        expect(await readLimit(id)).toEqual({ ...first, requestCount: 29 });
+        expect(await reserveBookApiQuota(id, 1)).toBe(true);
+        const full = await readLimit(id);
+        expect(full).toEqual({ ...first, requestCount: 30 });
+        expect(await reserveBookApiQuota(id, 2)).toBe(false);
+        expect(await readLimit(id)).toEqual(full);
+    });
+
+    it("複数枠の加算が上限ちょうどなら予約できる", async () => {
+        const id = await createUser();
+
+        expect(await reserveBookApiQuota(id, 10)).toBe(true);
+        const first = await readLimit(id);
+        expect(await reserveBookApiQuota(id, 10)).toBe(true);
+        expect(await reserveBookApiQuota(id, 10)).toBe(true);
+
+        expect(await readLimit(id)).toEqual({ ...first, requestCount: 30 });
+    });
+
+    it("1回の要求枠数が上限の30でも空の窓なら予約できる", async () => {
+        const id = await createUser();
+
+        expect(await reserveBookApiQuota(id, 30)).toBe(true);
+        expect((await readLimit(id))?.requestCount).toBe(30);
+    });
+
+    it.each([0, -1, 1.5, 31, NaN, Infinity])(
+        "不正な要求枠数 %s を拒否して行を作らない",
+        async (count) => {
+            const id = await createUser();
+
+            await expect(reserveBookApiQuota(id, count)).rejects.toThrow(
+                "Requested count is invalid",
+            );
+            expect(await readLimit(id)).toBeUndefined();
+        },
+    );
 
     it("期限経過後に新しいウィンドウを開始する", async () => {
         const id = await createUser();
@@ -87,9 +151,28 @@ describe("reserveBookApiRequest", () => {
             })
             .returning();
 
-        expect(await reserveBookApiRequest(id)).toBe(true);
+        expect(await reserveBookApiQuota(id, 1)).toBe(true);
         const reopened = await readLimit(id);
         expect(reopened?.requestCount).toBe(1);
+        expect(reopened?.windowStartedAt.getTime()).toBeGreaterThan(
+            expired.windowStartedAt.getTime(),
+        );
+    });
+
+    it("期限切れの満枠を今回予約する複数枠にリセットする", async () => {
+        const id = await createUser();
+        const [expired] = await db
+            .insert(bookApiRateLimits)
+            .values({
+                userId: id,
+                requestCount: 30,
+                windowStartedAt: sql`statement_timestamp() - interval '61 seconds'`,
+            })
+            .returning();
+
+        expect(await reserveBookApiQuota(id, 6)).toBe(true);
+        const reopened = await readLimit(id);
+        expect(reopened?.requestCount).toBe(6);
         expect(reopened?.windowStartedAt.getTime()).toBeGreaterThan(
             expired.windowStartedAt.getTime(),
         );
@@ -104,8 +187,8 @@ describe("reserveBookApiRequest", () => {
             windowStartedAt: sql`statement_timestamp()`,
         });
 
-        expect(await reserveBookApiRequest(fullId)).toBe(false);
-        expect(await reserveBookApiRequest(otherId)).toBe(true);
+        expect(await reserveBookApiQuota(fullId, 1)).toBe(false);
+        expect(await reserveBookApiQuota(otherId, 1)).toBe(true);
         expect((await readLimit(otherId))?.requestCount).toBe(1);
     });
 
@@ -113,7 +196,7 @@ describe("reserveBookApiRequest", () => {
         const id = await createUser();
 
         const results = await Promise.allSettled(
-            Array.from({ length: 40 }, () => reserveBookApiRequest(id)),
+            Array.from({ length: 40 }, () => reserveBookApiQuota(id, 1)),
         );
 
         expect(
@@ -122,6 +205,20 @@ describe("reserveBookApiRequest", () => {
         expect(
             results.filter((result) => result.status === "fulfilled" && !result.value),
         ).toHaveLength(10);
+        expect((await readLimit(id))?.requestCount).toBe(30);
+    });
+
+    it("初回作成を含む同時の複数枠予約で上限を超えず、満たせない要求を全拒否する", async () => {
+        const id = await createUser();
+
+        const reservations = await Promise.all(
+            Array.from({ length: 6 }, () => reserveBookApiQuota(id, 7)),
+        );
+
+        expect(reservations.filter((reserved) => reserved)).toHaveLength(4);
+        expect(reservations.filter((reserved) => !reserved)).toHaveLength(2);
+        expect((await readLimit(id))?.requestCount).toBe(28);
+        expect(await reserveBookApiQuota(id, 2)).toBe(true);
         expect((await readLimit(id))?.requestCount).toBe(30);
     });
 
@@ -140,7 +237,7 @@ describe("reserveBookApiRequest", () => {
             await locker.query("SELECT 1 FROM book_api_rate_limits WHERE user_id = $1 FOR UPDATE", [
                 id,
             ]);
-            requests = Promise.allSettled([reserveBookApiRequest(id), reserveBookApiRequest(id)]);
+            requests = Promise.allSettled([reserveBookApiQuota(id, 1), reserveBookApiQuota(id, 1)]);
 
             await waitForBlockedReservation(locker);
 
@@ -177,7 +274,7 @@ describe("reserveBookApiRequest", () => {
             await locker.query("SELECT 1 FROM book_api_rate_limits WHERE user_id = $1 FOR UPDATE", [
                 id,
             ]);
-            requests = Promise.allSettled([reserveBookApiRequest(id)]);
+            requests = Promise.allSettled([reserveBookApiQuota(id, 1)]);
 
             const startedAt = await waitForBlockedReservation(locker);
             expect(startedAt.getTime()).toBeLessThan(seed.expiresAt.getTime());
@@ -202,12 +299,14 @@ describe("reserveBookApiRequest", () => {
 
     it("削除した本人のカウンターを連鎖削除し、FK違反を予約成功として扱わない", async () => {
         const id = await createUser();
-        expect(await reserveBookApiRequest(id)).toBe(true);
+        expect(await reserveBookApiQuota(id, 1)).toBe(true);
 
         await db.delete(user).where(eq(user.id, id));
 
         expect(await readLimit(id)).toBeUndefined();
-        await expect(reserveBookApiRequest(id)).rejects.toMatchObject({ cause: { code: "23503" } });
+        await expect(reserveBookApiQuota(id, 1)).rejects.toMatchObject({
+            cause: { code: "23503" },
+        });
         expect(await readLimit(id)).toBeUndefined();
     });
 });

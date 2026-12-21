@@ -1,11 +1,12 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { verifyBookRegistrationProof } from "@/features/books/book-registration-proof";
 import { googleVolumeIdSchema } from "@/features/books/schemas";
 import { getBook } from "@/features/books/services/get-book";
 import { getOwnReadingRecords } from "@/features/books/services/get-own-reading-records";
 import { GoogleBooksError } from "@/features/books/services/google-books-client";
-import { reserveBookApiRequest } from "@/features/books/services/reserve-book-api-request";
-import type { BookDetail } from "@/features/books/types";
+import { reserveBookApiQuota } from "@/features/books/services/reserve-book-api-quota.ts";
+import type { BookDetail, BookDetailResponse } from "@/features/books/types";
 import { GET } from "./route";
 
 const { getSession } = vi.hoisted(() => ({
@@ -17,12 +18,12 @@ vi.mock("@/features/books/services/get-book", () => ({ getBook: vi.fn() }));
 vi.mock("@/features/books/services/get-own-reading-records", () => ({
     getOwnReadingRecords: vi.fn(),
 }));
-vi.mock("@/features/books/services/reserve-book-api-request", () => ({
-    reserveBookApiRequest: vi.fn(),
+vi.mock("@/features/books/services/reserve-book-api-quota", () => ({
+    reserveBookApiQuota: vi.fn(),
 }));
 
 const validateVolumeId = vi.spyOn(googleVolumeIdSchema, "safeParse");
-const reserveRequest = vi.mocked(reserveBookApiRequest);
+const reserveRequest = vi.mocked(reserveBookApiQuota);
 const loadBook = vi.mocked(getBook);
 const readRecords = vi.mocked(getOwnReadingRecords);
 const userId = "session-user";
@@ -61,10 +62,15 @@ async function expectError(response: Response, status: number, code: string) {
 describe("GET /api/books/volumes/[volumeId]", () => {
     beforeEach(() => {
         vi.resetAllMocks();
+        vi.stubEnv("BOOK_REGISTRATION_PROOF_SECRET", "ab".repeat(32));
         getSession.mockResolvedValue({ user: { id: userId, onboardingStatus: "step1" } });
         reserveRequest.mockResolvedValue(true);
         loadBook.mockResolvedValue(book);
         readRecords.mockResolvedValue(new Map());
+    });
+
+    afterEach(() => {
+        vi.unstubAllEnvs();
     });
 
     it("未認証なら不正なVolume IDでも入力検証を行わず401を返す", async () => {
@@ -110,7 +116,7 @@ describe("GET /api/books/volumes/[volumeId]", () => {
             "RATE_LIMITED",
         );
 
-        expect(reserveRequest).toHaveBeenCalledExactlyOnceWith(userId);
+        expect(reserveRequest).toHaveBeenCalledExactlyOnceWith(userId, 1);
         expect(loadBook).not.toHaveBeenCalled();
         expect(readRecords).not.toHaveBeenCalled();
     });
@@ -162,14 +168,40 @@ describe("GET /api/books/volumes/[volumeId]", () => {
             expect(validateVolumeId).toHaveBeenCalledBefore(reserveRequest);
             expect(reserveRequest).toHaveBeenCalledBefore(loadBook);
             expect(loadBook).toHaveBeenCalledBefore(readRecords);
-            expect(reserveRequest).toHaveBeenCalledExactlyOnceWith(userId);
+            expect(reserveRequest).toHaveBeenCalledExactlyOnceWith(userId, 1);
             expect(loadBook).toHaveBeenCalledExactlyOnceWith({ googleVolumeId: volumeId });
             expect(readRecords).toHaveBeenCalledExactlyOnceWith(userId, [volumeId]);
             expect(response.status).toBe(200);
             expect(response.headers.get("Cache-Control")).toBe("private, no-store");
-            expect(await response.json()).toEqual({ ...detail, readingStatus, readingRecordId });
+            const body: BookDetailResponse = await response.json();
+            expect(body).toEqual({
+                ...detail,
+                readingStatus,
+                readingRecordId,
+                registrationProof: expect.any(String),
+            });
+            const proof = body.registrationProof;
+            expect(verifyBookRegistrationProof({ userId, volumeId, proof })).toBe(true);
+            expect(verifyBookRegistrationProof({ userId: "other-user", volumeId, proof })).toBe(
+                false,
+            );
+            expect(verifyBookRegistrationProof({ userId, volumeId: "other-volume", proof })).toBe(
+                false,
+            );
         },
     );
+
+    it("署名鍵が不正なら書誌を含まない500を返す", async () => {
+        vi.stubEnv("BOOK_REGISTRATION_PROOF_SECRET", "ab".repeat(31));
+
+        const body = await expectError(
+            await GET(createRequest(), contextWith(book.googleVolumeId)),
+            500,
+            "INTERNAL_ERROR",
+        );
+
+        expect(JSON.stringify(body)).not.toContain("BOOK_REGISTRATION_PROOF_SECRET");
+    });
 
     it.each([
         { upstream: "NOT_FOUND", status: 404, code: "NOT_FOUND" },

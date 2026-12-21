@@ -1,10 +1,11 @@
 import { auth } from "@/lib/auth.ts";
 import { googleVolumeIdSchema } from "@/features/books/schemas.ts";
-import { reserveBookApiRequest } from "@/features/books/services/reserve-book-api-request.ts";
+import { reserveBookApiQuota } from "@/features/books/services/reserve-book-api-quota.ts";
 import { getBook } from "@/features/books/services/get-book.ts";
 import type { BookDetailResponse } from "@/features/books/types.ts";
 import { getOwnReadingRecords } from "@/features/books/services/get-own-reading-records.ts";
 import { toBookApiErrorResponse } from "@/features/books/http-errors.ts";
+import { createBookRegistrationProof } from "@/features/books/book-registration-proof.ts";
 
 export async function GET(
     request: Request,
@@ -57,9 +58,11 @@ export async function GET(
             );
         }
 
+        const userId = session.user.id;
+
         // 上流APIを呼び出す前に、本人の利用枠を確保する。
         // 上流APIの呼び出しに失敗しても、確保した利用枠は消費済みとする。
-        const reserved = await reserveBookApiRequest(session.user.id);
+        const reserved = await reserveBookApiQuota(userId, 1);
 
         // 利用枠を超過している場合は429を返す。
         if (!reserved) {
@@ -85,17 +88,21 @@ export async function GET(
         const bookDetail = await getBook({ googleVolumeId });
 
         // 対象書籍に対応する本人の読書記録を取得する。
-        const ownReadingRecordMap = await getOwnReadingRecords(session.user.id, [googleVolumeId]);
+        const ownReadingRecordMap = await getOwnReadingRecords(userId, [googleVolumeId]);
 
-        // 書誌情報と本人の読書状態を結合する。
+        // 書誌情報、本人の読書状態、登録用トークンを結合する。
         // 未登録の場合は読書状態と読書記録IDをnullとする。
         const record = ownReadingRecordMap.get(googleVolumeId) ?? {
             readingStatus: null,
             readingRecordId: null,
         };
+
+        const registrationProof = createBookRegistrationProof({ userId, volumeId: googleVolumeId });
+
         const response: BookDetailResponse = {
             ...bookDetail,
             ...record,
+            registrationProof,
         };
 
         // 本人固有の情報を含むため、レスポンスはキャッシュしない。

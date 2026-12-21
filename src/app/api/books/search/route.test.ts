@@ -1,11 +1,12 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { verifyBookRegistrationProof } from "@/features/books/book-registration-proof";
 import { bookSearchRequestSchema } from "@/features/books/search-params";
 import { getOwnReadingRecords } from "@/features/books/services/get-own-reading-records";
 import { GoogleBooksError } from "@/features/books/services/google-books-client";
-import { reserveBookApiRequest } from "@/features/books/services/reserve-book-api-request";
+import { reserveBookApiQuota } from "@/features/books/services/reserve-book-api-quota.ts";
 import { searchBooks } from "@/features/books/services/search-books";
-import type { BookSearchItem } from "@/features/books/types";
+import type { BookSearchItem, BookSearchResponse } from "@/features/books/types";
 import { GET } from "./route";
 
 const { getSession } = vi.hoisted(() => ({
@@ -13,19 +14,27 @@ const { getSession } = vi.hoisted(() => ({
 }));
 
 vi.mock("@/lib/auth", () => ({ auth: { api: { getSession } } }));
-vi.mock("@/features/books/services/reserve-book-api-request", () => ({
-    reserveBookApiRequest: vi.fn(),
+vi.mock("@/features/books/services/reserve-book-api-quota", () => ({
+    reserveBookApiQuota: vi.fn(),
 }));
 vi.mock("@/features/books/services/search-books", () => ({ searchBooks: vi.fn() }));
 vi.mock("@/features/books/services/get-own-reading-records", () => ({
     getOwnReadingRecords: vi.fn(),
 }));
 
-const reserveRequest = vi.mocked(reserveBookApiRequest);
+const reserveRequest = vi.mocked(reserveBookApiQuota);
 const search = vi.mocked(searchBooks);
 const readRecords = vi.mocked(getOwnReadingRecords);
 const validateInput = vi.spyOn(bookSearchRequestSchema, "safeParse");
 const userId = "session-user";
+const book: BookSearchItem = {
+    googleVolumeId: "volume-1",
+    title: "書籍A",
+    authors: ["著者A"],
+    publisher: null,
+    publishedDate: "2026",
+    thumbnailUrl: null,
+};
 
 function createRequest(query = "q=books") {
     return new Request(`https://example.invalid/api/books/search?${query}`, {
@@ -45,10 +54,15 @@ async function expectError(response: Response, status: number, code: string) {
 describe("GET /api/books/search", () => {
     beforeEach(() => {
         vi.resetAllMocks();
+        vi.stubEnv("BOOK_REGISTRATION_PROOF_SECRET", "ab".repeat(32));
         getSession.mockResolvedValue({ user: { id: userId, onboardingStatus: "step1" } });
         reserveRequest.mockResolvedValue(true);
         search.mockResolvedValue({ items: [], startIndex: 0, nextStartIndex: null });
         readRecords.mockResolvedValue(new Map());
+    });
+
+    afterEach(() => {
+        vi.unstubAllEnvs();
     });
 
     it("未認証なら入力を検証せず401を返す", async () => {
@@ -78,7 +92,7 @@ describe("GET /api/books/search", () => {
         reserveRequest.mockResolvedValueOnce(false);
 
         await expectError(await GET(createRequest()), 429, "RATE_LIMITED");
-        expect(reserveRequest).toHaveBeenCalledExactlyOnceWith(userId);
+        expect(reserveRequest).toHaveBeenCalledExactlyOnceWith(userId, 1);
         expect(search).not.toHaveBeenCalled();
         expect(readRecords).not.toHaveBeenCalled();
     });
@@ -86,14 +100,6 @@ describe("GET /api/books/search", () => {
     it.each(["step1", "step2", "completed"])(
         "認証済みの%sでは各処理を順に実行し、本人の記録を付加したDTOを直接返す",
         async (onboardingStatus) => {
-            const book: BookSearchItem = {
-                googleVolumeId: "volume-1",
-                title: "書籍A",
-                authors: ["著者A"],
-                publisher: null,
-                publishedDate: "2026",
-                thumbnailUrl: null,
-            };
             const otherBook = { ...book, googleVolumeId: "volume-2", title: "書籍B" };
             const unregistered = { ...book, googleVolumeId: "volume-3", title: "書籍C" };
             getSession.mockResolvedValueOnce({ user: { id: userId, onboardingStatus } });
@@ -116,7 +122,7 @@ describe("GET /api/books/search", () => {
             expect(validateInput).toHaveBeenCalledBefore(reserveRequest);
             expect(reserveRequest).toHaveBeenCalledBefore(search);
             expect(search).toHaveBeenCalledBefore(readRecords);
-            expect(reserveRequest).toHaveBeenCalledExactlyOnceWith(userId);
+            expect(reserveRequest).toHaveBeenCalledExactlyOnceWith(userId, 1);
             expect(search).toHaveBeenCalledExactlyOnceWith({
                 query: "isbn:9784101010014",
                 startIndex: 20,
@@ -128,17 +134,52 @@ describe("GET /api/books/search", () => {
             ]);
             expect(response.status).toBe(200);
             expect(response.headers.get("Cache-Control")).toBe("private, no-store");
-            expect(await response.json()).toEqual({
+            const body: BookSearchResponse = await response.json();
+            expect(body).toEqual({
                 items: [
-                    { ...book, readingStatus: "finished", readingRecordId: "record-1" },
-                    { ...otherBook, readingStatus: "want_to_read", readingRecordId: "record-2" },
-                    { ...unregistered, readingStatus: null, readingRecordId: null },
+                    {
+                        ...book,
+                        readingStatus: "finished",
+                        readingRecordId: "record-1",
+                        registrationProof: expect.any(String),
+                    },
+                    {
+                        ...otherBook,
+                        readingStatus: "want_to_read",
+                        readingRecordId: "record-2",
+                        registrationProof: expect.any(String),
+                    },
+                    {
+                        ...unregistered,
+                        readingStatus: null,
+                        readingRecordId: null,
+                        registrationProof: expect.any(String),
+                    },
                 ],
                 startIndex: 20,
                 nextStartIndex: 30,
             });
+            expect(new Set(body.items.map((item) => item.registrationProof)).size).toBe(3);
+            for (const { googleVolumeId: volumeId, registrationProof: proof } of body.items) {
+                expect(verifyBookRegistrationProof({ userId, volumeId, proof })).toBe(true);
+                expect(verifyBookRegistrationProof({ userId: "other-user", volumeId, proof })).toBe(
+                    false,
+                );
+                expect(
+                    verifyBookRegistrationProof({ userId, volumeId: "other-volume", proof }),
+                ).toBe(false);
+            }
         },
     );
+
+    it("署名鍵が未設定なら書誌を含まない500を返す", async () => {
+        vi.stubEnv("BOOK_REGISTRATION_PROOF_SECRET", undefined);
+        search.mockResolvedValueOnce({ items: [book], startIndex: 0, nextStartIndex: null });
+
+        const body = await expectError(await GET(createRequest()), 500, "INTERNAL_ERROR");
+
+        expect(JSON.stringify(body)).not.toContain("BOOK_REGISTRATION_PROOF_SECRET");
+    });
 
     it.each([10, null])(
         "検索結果が0件でもページング情報（次位置 %s）を維持する",

@@ -1,9 +1,10 @@
 import { auth } from "@/lib/auth";
 import { bookSearchRequestSchema } from "@/features/books/search-params";
-import { reserveBookApiRequest } from "@/features/books/services/reserve-book-api-request";
+import { reserveBookApiQuota } from "@/features/books/services/reserve-book-api-quota.ts";
 import { searchBooks } from "@/features/books/services/search-books";
 import { getOwnReadingRecords } from "@/features/books/services/get-own-reading-records";
 import { toBookApiErrorResponse } from "@/features/books/http-errors";
+import { createBookRegistrationProof } from "@/features/books/book-registration-proof";
 import type { BookSearchResponse } from "@/features/books/types";
 
 /**
@@ -57,9 +58,11 @@ export async function GET(request: Request): Promise<Response> {
             );
         }
 
+        const userId = session.user.id;
+
         // 上流APIを呼び出す前に、本人の利用枠を確保する。
         // 上流APIの呼び出しに失敗しても、確保した利用枠は消費済みとする。
-        const reserved = await reserveBookApiRequest(session.user.id);
+        const reserved = await reserveBookApiQuota(userId, 1);
 
         if (!reserved) {
             return Response.json(
@@ -87,18 +90,24 @@ export async function GET(request: Request): Promise<Response> {
         // N+1クエリを避けるため、検索結果に対応する本人の読書記録を一括取得する。
         const googleVolumeIds = bookSearchResult.items.map((item) => item.googleVolumeId);
 
-        const ownReadingRecordMap = await getOwnReadingRecords(session.user.id, googleVolumeIds);
+        const ownReadingRecordMap = await getOwnReadingRecords(userId, googleVolumeIds);
 
-        // 書誌情報に本人の読書状態を付加する。
+        // 書誌情報に本人の読書状態と登録用トークンを付加する。
         // 未登録の書籍も検索結果に残し、読書状態と読書記録IDはnullとする。
         const items = bookSearchResult.items.map((item) => {
             const record = ownReadingRecordMap.get(item.googleVolumeId) ?? {
                 readingStatus: null,
                 readingRecordId: null,
             };
+            const registrationProof = createBookRegistrationProof({
+                userId,
+                volumeId: item.googleVolumeId,
+            });
+
             return {
                 ...item,
                 ...record,
+                registrationProof,
             };
         });
 
