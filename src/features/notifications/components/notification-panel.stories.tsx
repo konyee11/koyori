@@ -1,6 +1,7 @@
 import { fn, within } from "storybook/test";
 import preview from "../../../../.storybook/preview";
 import { MotionPreferenceProvider } from "@/components/providers/motion-preference-provider";
+import { NavigationGuardProvider } from "@/components/providers/navigation-guard-provider";
 import { UserMenu } from "@/components/ui/user-menu";
 import type { NotificationListItem, NotificationListState } from "../types";
 import { NotificationPanel } from "./notification-panel";
@@ -38,10 +39,12 @@ const meta = preview.meta({
     decorators: [
         (Story) => (
             <MotionPreferenceProvider>
-                <div className="flex min-h-14 items-center justify-end gap-1 px-4 md:min-h-16">
-                    <Story />
-                    <UserMenu name="読書好きのユーザー" image={null} />
-                </div>
+                <NavigationGuardProvider>
+                    <div className="flex min-h-14 items-center justify-end gap-1 px-4 md:min-h-16">
+                        <Story />
+                        <UserMenu name="読書好きのユーザー" image={null} />
+                    </div>
+                </NavigationGuardProvider>
             </MotionPreferenceProvider>
         ),
     ],

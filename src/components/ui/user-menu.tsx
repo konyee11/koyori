@@ -14,6 +14,7 @@ import { CircleAlertIcon, SparklesIcon, UserRoundIcon } from "lucide-react";
 import { useLogout } from "@/features/auth/hooks/use-logout";
 
 import { useMotionPreference } from "@/components/providers/motion-preference-provider";
+import { useConfirmNavigation } from "@/components/providers/navigation-guard-provider.tsx";
 
 type UserMenuProps = {
     name: string;
@@ -21,6 +22,8 @@ type UserMenuProps = {
 };
 
 export function UserMenu({ name, image }: UserMenuProps) {
+    const confirmNavigation = useConfirmNavigation();
+
     const { isSubmitting, errorMessage, handleLogout } = useLogout();
     const { enabled, setEnabled, effectiveEnabled } = useMotionPreference();
 
@@ -83,7 +86,10 @@ export function UserMenu({ name, image }: UserMenuProps) {
 
                 <DropdownMenuItem
                     closeOnClick={false}
-                    onClick={handleLogout}
+                    onClick={() => {
+                        if (!confirmNavigation()) return;
+                        return handleLogout();
+                    }}
                     disabled={isSubmitting}
                 >
                     {isSubmitting ? "ログアウト中..." : "ログアウト"}
