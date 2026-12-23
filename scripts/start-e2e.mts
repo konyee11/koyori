@@ -32,6 +32,7 @@ const serverEnv: NodeJS.ProcessEnv = {
     DATABASE_URL: databaseUrl,
     BETTER_AUTH_URL: baseUrl.origin,
     BETTER_AUTH_SECRET: randomBytes(32).toString("hex"),
+    BOOK_REGISTRATION_PROOF_SECRET: randomBytes(32).toString("hex"),
     GOOGLE_BOOKS_API_KEY: "",
     RESEND_API_KEY: "",
     RESEND_FROM_EMAIL: "",
@@ -53,5 +54,16 @@ function runPnpm(args: string[]): Promise<number> {
 const buildStatus = await runPnpm(["build"]);
 process.exitCode =
     buildStatus === 0
-        ? await runPnpm(["start", "--hostname", baseUrl.hostname, "--port", baseUrl.port])
+        ? await runPnpm([
+              "exec",
+              "node",
+              "--import",
+              "./tests/e2e/google-books.mjs",
+              "./node_modules/next/dist/bin/next",
+              "start",
+              "--hostname",
+              baseUrl.hostname,
+              "--port",
+              baseUrl.port,
+          ])
         : buildStatus;

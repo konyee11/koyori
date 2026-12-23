@@ -8,6 +8,7 @@ type OnboardingStatus = "step1" | "step2" | "completed";
 type AuthFixture = {
     email: string;
     password: string;
+    bookRequestCount: () => Promise<number>;
     hasSession: () => Promise<boolean>;
 };
 
@@ -59,6 +60,13 @@ const test = base.extend<{ onboardingStatus: OnboardingStatus; account: AuthFixt
             await runFixture({
                 email,
                 password,
+                bookRequestCount: async () => {
+                    const { rows } = await db.query<{ request_count: number }>(
+                        "select request_count from book_api_rate_limits where user_id = $1",
+                        [userId],
+                    );
+                    return rows[0]?.request_count ?? 0;
+                },
                 hasSession: async () => {
                     const {
                         rows: [result],
@@ -154,4 +162,51 @@ test.describe("STEP 2", () => {
         await expect(page.getByRole("heading", { name: "初回設定 STEP 2" })).toBeVisible();
         await expect(page.getByRole("button", { name: "後で登録する（スキップ）" })).toHaveCount(0);
     });
+});
+
+test("ログイン後の書籍検索で有効な書誌のみを返し、上流制限時も本人の枠を消費する", async ({
+    page,
+    account,
+}) => {
+    await logIn(page, account);
+    await expect(page).toHaveURL("/receive");
+
+    const search = (query: string) =>
+        page.evaluate(async (q) => {
+            const response = await fetch(`/api/books/search?${new URLSearchParams({ q })}`);
+            return {
+                status: response.status,
+                cache: response.headers.get("cache-control"),
+                body: await response.json(),
+            };
+        }, query);
+
+    expect(await search("紙縒りの森")).toMatchObject({
+        status: 200,
+        cache: "private, no-store",
+        body: {
+            startIndex: 0,
+            nextStartIndex: null,
+            items: [
+                {
+                    googleVolumeId: "forest_62",
+                    title: "紙縒りの森",
+                    authors: [],
+                    readingStatus: null,
+                    readingRecordId: null,
+                    registrationProof: expect.stringMatching(
+                        /^v1\.[1-9][0-9]*\.[A-Za-z0-9_-]{43}$/,
+                    ),
+                },
+            ],
+        },
+    });
+    expect(await account.bookRequestCount()).toBe(1);
+
+    expect(await search("上流制限")).toMatchObject({
+        status: 503,
+        cache: "private, no-store",
+        body: { error: { code: "UPSTREAM_UNAVAILABLE" } },
+    });
+    expect(await account.bookRequestCount()).toBe(2);
 });
