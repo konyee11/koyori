@@ -11,14 +11,14 @@
 
 ### 9.1 操作一覧
 
-| 関数名（案）                    | 実装入口                                 | 入力                                                                           | 役割                                 |
-| ------------------------------- | ---------------------------------------- | ------------------------------------------------------------------------------ | ------------------------------------ |
-| `getReadingRecords`             | Server Componentから呼ぶサーバー側クエリ | `status: "want_to_read" \| "finished"`、推薦元フィルター（任意、既定はすべて） | 本人の読書リストを状態・推薦元で取得 |
-| `getReadingRecordDetail`        | サーバー側クエリ                         | `readingRecordId: string`                                                      | 本人の書籍詳細・状態を取得           |
-| `getSourceLetterForRecord`      | サーバー側クエリ                         | `readingRecordId: string`                                                      | 本人が登録した推薦元手紙の再閲覧     |
-| `finishReadingRecordAction`     | Server Action                            | `{ readingRecordId: string }`                                                  | 読書リストからの通常の読了登録       |
-| `deleteReadingRecordAction`     | Server Action                            | `{ readingRecordId: string }`                                                  | 読書記録を削除                       |
-| `registerBooksAsFinishedAction` | Server Action                            | `RegisterBooksAsFinishedInput`（第9.6節）                                      | 通常の書籍検索から読了本を一括登録   |
+| 関数名（案）                    | 実装入口                                 | 入力                                                                                   | 役割                                 |
+| ------------------------------- | ---------------------------------------- | -------------------------------------------------------------------------------------- | ------------------------------------ |
+| `getReadingRecords`             | Server Componentから呼ぶサーバー側クエリ | `status: "want_to_read" \| "finished"`、推薦元フィルター（任意、既定はすべて）、ページ | 本人の読書リストを状態・推薦元で取得 |
+| `getReadingRecordDetail`        | サーバー側クエリ                         | `readingRecordId: string`                                                              | 本人の書籍詳細・状態を取得           |
+| `getSourceLetterForRecord`      | サーバー側クエリ                         | `readingRecordId: string`                                                              | 本人が登録した推薦元手紙の再閲覧     |
+| `finishReadingRecordAction`     | Server Action                            | `{ readingRecordId: string }`                                                          | 読書リストからの通常の読了登録       |
+| `deleteReadingRecordAction`     | Server Action                            | `{ readingRecordId: string }`                                                          | 読書記録を削除                       |
+| `registerBooksAsFinishedAction` | Server Action                            | `RegisterBooksAsFinishedInput`（第9.6節）                                              | 通常の書籍検索から読了本を一括登録   |
 
 入力のUUID、配列、Volume IDはZod等で検証する。本人ID・推薦元ID・読了登録日時・通知先はクライアント指定を信用せずサーバーで取得する。通常の読取・更新は本人認証とオンボーディング完了が必要。非公開対象の不存在／他人所有は共通NOT_FOUND（ADR-013）。入口での確認とTx内での最新状態の再検証を区別する。
 
@@ -26,8 +26,24 @@
 
 - 取得はServer Componentsからサーバー側クエリを呼び、`ReadingRecord.user_id = session.user.id`を常に条件に含める。別ユーザーのIDは情報を返さず`NOT_FOUND`として扱う。
 - リストは`want_to_read`／`finished`の2状態を返し、`recordId`、BookのGoogle Volume ID、`status`、`finishedAt`など必要最低限の属性で構成する。
-- **05D・03A改訂（2026-11-25確定）**：一覧カードの封筒マーク用に、本人ReadingRecordの`source_letter_id IS NOT NULL`から導く推薦元有無の真偽値（例：`hasSourceLetter`）を返す。推薦元ID・作者・宛名・本文や感想資格を一覧表示用に返す必要はない。削除・管理者停止中のLetterでも記録の推薦元が保持されている限りtrue。読書状態に加え「手紙からの出会い」の指定時だけ`source_letter_id IS NOT NULL`を条件に加え、常に本人IDで絞る。許可済みの状態・フィルターのみ受け付け、サーバー側で取得対象を限定してから書誌取得・将来のページングを行う。通常は全件対象。画面設計第3.1・6.1節の読了×推薦元ありへの遷移を支える。URLは `tab=want-to-read`／`tab=finished`、`source=letter`。タブ省略・不正値は「読んでみる」、絞り込み省略・不正値は「すべて」。サーバー側の具体的な引数名とDTOは実装時に確定する。既存DB属性を利用し、新規テーブル・列は不要。
+- **05D・03A改訂（2026-11-25確定）**：一覧カードの封筒マーク用に、本人ReadingRecordの`source_letter_id IS NOT NULL`から導く推薦元有無の真偽値（例：`hasSourceLetter`）を返す。推薦元ID・作者・宛名・本文や感想資格を一覧表示用に返す必要はない。削除・管理者停止中のLetterでも記録の推薦元が保持されている限りtrue。読書状態に加え「手紙からの出会い」の指定時だけ`source_letter_id IS NOT NULL`を条件に加え、常に本人IDで絞る。許可済みの状態・フィルターのみ受け付け、サーバー側で本人・状態・推薦元条件を絞り込んでからページング・書誌取得を行う。画面設計第3.1・6.1節の読了×推薦元ありへの遷移を支える。URLは `tab=want-to-read`／`tab=finished`、`source=letter`。タブ省略・不正値は「読んでみる」、絞り込み省略・不正値は「すべて」。P06-Bでは登録日時による順序のためReadingRecordに `created_at` を追加する。具体的な引数名・型は実装時に確定する。
 - 表紙・書名・著者名等の外部書誌は、Google Booksから画面表示用に取得する。書誌API障害が起きてもDB上の読書記録は維持する。
+
+#### P06-Bの実装契約（2026-12-24確定）
+
+- 通常画面は本人認証・オンボーディング完了の確認後にServer Componentからサーバー側クエリを呼ぶ。本人IDは認証の結果から渡し、画面やURLの任意の本人IDを受け付けない。専用HTTP APIやClient Componentによるデータ取得は追加しない。
+- DB照会は `src/features/reading/` の `getReadingRecords`（一覧）・`getReadingRecordDetail`（記録IDによる詳細）が担当し、Google Booksへの通信は担当しない。詳細ではUUID検証を行い、本人条件と記録IDで一度に照会する。不正ID・不存在・他人所有はNOT_FOUND、DB障害は取得エラーとして区別し、書誌の404は読書記録の不存在と扱わない。
+- 一覧は `want_to_read` を `created_at DESC, id DESC`、`finished` を `finished_at DESC, id DESC` で並べ、1ページ最大12件を返す。URLは `page`（省略・不正値は1、OFFSETが安全に扱える正の整数）。OFFSETは `(page - 1) * 12`、LIMITは13。13件目の有無で次ページを判定し、表示対象だけを返す。結果範囲外のページは同じ条件の1ページ目へ戻す。推薦元フィルターで0件なら必要に応じて同じ状態のフィルターなしの存在確認を行い、通常の空状態と区別する。総件数の取得やユーザー操作によるソートは追加しない。
+- 一覧・詳細のDB取得結果は `recordId`、`googleVolumeId`、`status`、`finishedAt`、`hasSourceLetter` を基礎とし、一覧は次ページの有無も返す。並び替え専用の登録日時や推薦元IDを表示目的なしに返さない。
+- DB取得後、表示用の書誌取得サービス（`src/features/books/`）へ取得対象Volume IDを渡す。本人単位の既存利用枠を対象件数分だけ原子的に一括予約し、成功後に既存Book Serviceで最大4件並列取得する。空なら予約・外部通信は不要。13件目は予約・書誌取得対象外。詳細は1枠。同一処理内の重複取得を避け、外部通信はTx外、失敗しても予約は返却しない。
+- ページ・詳細などの書誌取得を伴う遷移では、意図しない事前取得によって利用枠を消費しないようにNext.jsのLinkの `prefetch={false}` 等を適用し、本番ビルドでも明示遷移前に上流へ送らないことを確認する。
+- 残枠不足・予約失敗では書誌APIを呼ばない。一部または全書誌取得失敗・表紙欠損・予約失敗の場合も、本人の読書記録を保持して取得できた書誌・代替表示・再取得手段を返す。DB取得失敗と空状態は別に扱う。
+- P06-Bでは一覧と本人読書記録詳細の基本情報まで。From / To、推薦元再閲覧、読了・削除、感想資格の判定・表示は参照先の実装と合わせて後続工程で対応する。未実装の情報や操作を成功・利用可能と見なさない。
+
+[ADR-025](../../adr/0025-library-reading-records.md)参照。
+
+#### 後続工程の書籍詳細
+
 - 詳細画面では推薦元があれば、`none`・`available`・`deleted`・`suspended`に相当する表示状態を返す案とする。削除・停止中は推薦元手紙の作者・宛名・本文を含めない。書籍自体の公開書誌と推薦手紙の作者情報を混同しない。
 - **05A合意（2026-11-25）**：本人ReadingRecordに紐づく現存Feedbackを送信者本人の範囲で照合し、送信済みなら本人用の閲覧導線に必要な識別子を返す。元Letter削除・停止時も既存Feedbackの閲覧認可は独立して判定する。未送信なら分冊06第4.8節の資格に従い「感想を書く」の表示可否を判定する。取得失敗と資格なしは区別し、他人のBlock関係や非公開情報を返さない。本文・開封情報は詳細画面の導線判定用データへ含めず、閲覧操作時に本人認可を再検証する。具体的な表示DTO・取得方法は実装時に確定する。
 
@@ -219,9 +235,9 @@ type BookDetailResponse = BookDetail & OwnReadingRecord & BookRegistrationProof;
 
 #### レート制限
 
-1. P05で検索・詳細GETが共用する本人ID単位の固定窓を導入した。P06-Aでは一括登録も同じ窓を使う。最初の許可から60秒で最大30枠。GETは有効なセッションと入力の確認後に1枠、一括登録は事前確認後に登録対象冊数分を要求する。
+1. P05で検索・詳細GETが共用する本人ID単位の固定窓を導入した。P06-Aでは一括登録、P06-Bでは本棚・本人読書記録詳細の書誌取得も同じ窓を使う。最初の許可から60秒で最大30枠。GETは有効なセッションと入力の確認後に1枠、一括登録は事前確認後に登録対象冊数分、本棚・本人読書記録詳細は本人DB照会後に表示対象の書誌件数分を要求する（0件なら予約しない）。
 2. `reserveBookApiRequest`を`reserveBookApiQuota`に拡張・改名する。PostgreSQLの既存`book_api_rate_limits`で要求全枠を原子的に予約し、確定してから検証・Google Books呼び出しを行う。部分予約や、上流障害・業務失敗後の予約返却は行わない。
-3. 残枠が要求枠未満なら、GETは`429 RATE_LIMITED`と`Retry-After: 60`、一括登録はActionResultの`RATE_LIMITED`。DB障害や予約結果不明は`INTERNAL_ERROR`（GETは500）。いずれもGoogle Books呼び出し・登録の業務書き込みを開始しない。
+3. 残枠が要求枠未満なら、GETは`429 RATE_LIMITED`と`Retry-After: 60`、一括登録はActionResultの`RATE_LIMITED`。DB障害や予約結果不明は`INTERNAL_ERROR`（GETは500）。本棚・本人読書記録詳細では残枠不足と予約失敗を表示用書誌取得エラーとして区別し、DB取得済みの読書記録は維持する。いずれもGoogle Books呼び出し・登録の業務書き込みを開始しない。
 
 テーブルと競合制御は[DB設計](../database.md)第4.4節を参照する。[ADR-023](../../adr/0023-book-api-rate-limits.md)の固定窓を[ADR-024](../../adr/0024-book-registration-proof.md)で拡張する。
 
