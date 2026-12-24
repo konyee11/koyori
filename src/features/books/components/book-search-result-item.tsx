@@ -1,4 +1,4 @@
-import type { BookSearchResponse } from "@/features/books/types";
+import type { BookSearchEntry } from "@/features/books/types";
 import { BookCover } from "@/features/books/components/book-cover.tsx";
 import { BookDetailDialog } from "@/features/books/components/book-detail-dialog.tsx";
 import { CheckIcon, ChevronRightIcon, CircleIcon, CircleCheckIcon } from "lucide-react";
@@ -6,9 +6,10 @@ import { GuardedLink } from "@/components/ui/guarded-link";
 import { cn } from "cn";
 
 type BookSearchResultItemProps = {
-    item: BookSearchResponse["items"][number];
+    item: BookSearchEntry;
     selected: boolean;
     selectionDisabled: boolean;
+    isUnconfirmed?: boolean;
     onToggle: () => void;
 };
 
@@ -19,6 +20,7 @@ export function BookSearchResultItem({
     item,
     selected,
     selectionDisabled,
+    isUnconfirmed = false,
     onToggle,
 }: BookSearchResultItemProps) {
     const isRegistered = item.readingRecordId !== null;
@@ -38,19 +40,22 @@ export function BookSearchResultItem({
             <BookCover thumbnailUrl={item.thumbnailUrl} />
 
             <span className="flex min-w-0 flex-1 flex-col gap-1 wrap-anywhere">
-                {/* 書名 */}
                 <span className="font-medium leading-(--leading-body)">{item.title}</span>
 
-                {/* 著者 */}
                 <span className="text-(length:--text-small) text-muted-foreground">
                     {item.authors.length > 0 ? item.authors.join("、") : "著者不明"}
                 </span>
 
-                {/* 出版社・刊行日 */}
                 {(item.publisher || item.publishedDate) && (
                     <span className="flex flex-wrap gap-x-2 text-(length:--text-caption) text-muted-foreground">
                         {item.publisher && <span>{item.publisher}</span>}
                         {item.publishedDate && <span>{item.publishedDate}</span>}
+                    </span>
+                )}
+
+                {isUnconfirmed && (
+                    <span className="text-(length:--text-caption) text-warning">
+                        登録状況を確認できませんでした。
                     </span>
                 )}
 

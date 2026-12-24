@@ -1,44 +1,32 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import type { BookSearchResponse } from "@/features/books/types";
-import {
-    BookApiError,
-    getRetryDelaySeconds,
-    parseRetryAfter,
-} from "@/features/books/client-errors.ts";
+import { fetchBookSearch } from "@/features/books/client-api.ts";
+import { BookApiError, getRetryDelaySeconds } from "@/features/books/client-errors.ts";
+import type { BookSearchEntry, ReadingRecordUpdate } from "@/features/books/types.ts";
 
-type SearchStatus =
-    "idle" | "searching" | "loadingMore" | "success" | "searchError" | "loadMoreError";
+type SearchState =
+    | { status: "idle" | "searching" | "loadingMore" | "success"; error: null }
+    | { status: "searchError" | "loadMoreError"; error: string };
 
-/**
- * 書籍検索に関する状態とAPI通信を管理するカスタムフック。
- *
- * 実行済みの検索語、検索結果、追加取得位置、
- * 通信状態、エラー情報および再試行の制限状態を保持する。
- *
- * 書籍の選択状態や登録処理は管理しない。
- */
-export function useBookSearch() {
-    const [items, setItems] = useState<BookSearchResponse["items"]>([]);
+type SearchRequest =
+    { kind: "search"; query: string } | { kind: "loadMore"; query: string; startIndex: number };
+
+/** 検索語と取得位置を管理し、その時点で有効な応答だけを画面に届ける。 */
+export function useBookSearch(onPageReceived: (items: BookSearchEntry[]) => void) {
+    const [items, setItems] = useState<BookSearchEntry[]>([]);
     const [submittedQuery, setSubmittedQuery] = useState("");
     const [nextStartIndex, setNextStartIndex] = useState<number | null>(null);
-    const [status, setStatus] = useState<SearchStatus>("idle");
-    const [error, setError] = useState<string | null>(null);
-
-    // 実行中の通信を保持し、キャンセルや追加取得の重複防止に利用する。
-    const controllerRef = useRef<AbortController | null>(null);
-
-    // キャンセルだけでは防げない古い応答による状態の上書きを防ぐ。
-    const requestGenerationRef = useRef(0);
-
-    // UIに再試行制限を反映するための状態。
+    const [{ status, error }, setState] = useState<SearchState>({ status: "idle", error: null });
     const [isRetryBlocked, setIsRetryBlocked] = useState(false);
 
-    // 再レンダリングを待たずに通信を制限し、タイマーの解除にも利用する。
+    // stateは表示の更新に使い、refは再描画前の連続操作もその場で制御する。
+    const controllerRef = useRef<AbortController | null>(null);
     const retryTimerRef = useRef<number | null>(null);
 
-    // アンマウント後に古い通信応答やタイマーが状態を更新しないようにする。
+    // abortで不要な通信を止め、応答処理がすでに進んでいる場合も世代の照合で破棄する。
+    const requestGenerationRef = useRef(0);
+
     useEffect(() => {
         return () => {
             requestGenerationRef.current += 1;
@@ -51,122 +39,69 @@ export function useBookSearch() {
         };
     }, []);
 
-    // 新しい検索条件で取得位置と検索結果をリセットする。
-    async function search(query: string): Promise<void> {
-        // 制限中の操作では通信だけでなく既存の状態更新も行わない。
-        if (retryTimerRef.current !== null) return;
-
-        setSubmittedQuery(query);
-        setItems([]);
-        setNextStartIndex(null);
-        setStatus("searching");
-        setError(null);
-
-        // 新しい検索を優先し、以前の通信をキャンセルする。
-        controllerRef.current?.abort();
-
-        const controller = new AbortController();
-
-        controllerRef.current = controller;
-
-        // 今回の通信を識別する世代番号を確定する。
-        const generation = ++requestGenerationRef.current;
-
-        try {
-            const data = await fetchBooks(query, 0, controller.signal);
-
-            // 通信開始後に新しい要求が発生していた場合は応答を破棄する。
-            if (generation !== requestGenerationRef.current) return;
-
-            setItems(data.items);
-            setNextStartIndex(data.nextStartIndex);
-            setStatus("success");
-        } catch (error) {
-            // キャンセルされた通信や古い失敗応答は画面に反映しない。
-            if (controller.signal.aborted || generation !== requestGenerationRef.current) return;
-            if (error instanceof BookApiError) {
-                setError(error.message);
-
-                // HTTPステータスに応じて連続リクエストを抑制する。
-                const seconds = getRetryDelaySeconds(error);
-                startRetryCooldown(seconds);
-            } else {
-                setError("書籍を検索できませんでした");
-            }
-            setStatus("searchError");
-        } finally {
-            // 新しい通信のControllerを誤って解放しないよう、参照同一性を確認する。
-            if (controllerRef.current === controller) {
-                controllerRef.current = null;
-            }
-        }
+    function search(query: string) {
+        return requestPage({ kind: "search", query });
     }
 
-    // 実行済みの検索条件で次のページを取得し、既存結果へ追記する。
     async function loadMore(): Promise<void> {
-        // 制限中の操作では通信だけでなく既存の状態更新も行わない。
+        if (nextStartIndex === null || controllerRef.current !== null) return;
+        await requestPage({ kind: "loadMore", query: submittedQuery, startIndex: nextStartIndex });
+    }
+
+    async function requestPage(request: SearchRequest): Promise<void> {
         if (retryTimerRef.current !== null) return;
 
-        // 終端到達時や別の通信が実行中の場合は追加取得しない。
-        if (
-            nextStartIndex === null ||
-            status === "searching" ||
-            status === "loadingMore" ||
-            controllerRef.current !== null
-        ) {
-            return;
+        const isNewSearch = request.kind === "search";
+        if (isNewSearch) {
+            controllerRef.current?.abort();
+            setSubmittedQuery(request.query);
+            setItems([]);
+            setNextStartIndex(null);
         }
 
-        setStatus("loadingMore");
-        setError(null);
-
         const controller = new AbortController();
-
         controllerRef.current = controller;
-
-        // 今回の通信を識別する世代番号を確定する。
         const generation = ++requestGenerationRef.current;
+        setState({ status: isNewSearch ? "searching" : "loadingMore", error: null });
 
         try {
-            const data = await fetchBooks(submittedQuery, nextStartIndex, controller.signal);
-
-            // 通信開始後に新しい要求が発生していた場合は応答を破棄する。
+            const page = await fetchBookSearch(
+                request.query,
+                request.kind === "search" ? 0 : request.startIndex,
+                controller.signal,
+            );
             if (generation !== requestGenerationRef.current) return;
 
-            // 表示上の重複をGoogle Volume IDで除外する。取得位置はAPIの返却値に従う。
-            setItems((prevItems) => {
-                const existingIds = new Set(prevItems.map((item) => item.googleVolumeId));
-
-                const newItems = data.items.filter((item) => !existingIds.has(item.googleVolumeId));
-
-                return [...prevItems, ...newItems];
+            // 重複書籍は表示順を保って最新情報に更新する。取得位置は表示件数に依存させない。
+            setItems((previous) => {
+                const byVolumeId = new Map(
+                    (isNewSearch ? [] : previous).map((book) => [book.googleVolumeId, book]),
+                );
+                for (const book of page.items) byVolumeId.set(book.googleVolumeId, book);
+                return [...byVolumeId.values()];
             });
-
-            setNextStartIndex(data.nextStartIndex);
-            setStatus("success");
+            setNextStartIndex(page.nextStartIndex);
+            setState({ status: "success", error: null });
+            onPageReceived(page.items);
         } catch (error) {
-            // キャンセルされた通信や古い失敗応答は画面に反映しない。
             if (controller.signal.aborted || generation !== requestGenerationRef.current) return;
-            if (error instanceof BookApiError) {
-                setError(error.message);
 
-                // HTTPステータスに応じて連続リクエストを抑制する。
-                const seconds = getRetryDelaySeconds(error);
-                startRetryCooldown(seconds);
-            } else {
-                setError("追加取得できませんでした");
-            }
-            // 追加取得失敗時も既存結果と取得位置を保持し、同じ位置から再試行できるようにする。
-            setStatus("loadMoreError");
+            if (error instanceof BookApiError) startRetryCooldown(getRetryDelaySeconds(error));
+
+            // 追加ページの取得に失敗しても、取得済み結果と再試行に使う位置は維持する。
+            setState({
+                status: isNewSearch ? "searchError" : "loadMoreError",
+                error:
+                    error instanceof BookApiError
+                        ? error.message
+                        : "通信状況を確認して、もう一度お試しください。",
+            });
         } finally {
-            // 新しい通信のControllerを誤って解放しないよう、参照同一性を確認する。
-            if (controllerRef.current === controller) {
-                controllerRef.current = null;
-            }
+            // 古い通信の終了処理で、新しく開始した通信のControllerを解放しない。
+            if (controllerRef.current === controller) controllerRef.current = null;
         }
     }
 
-    // 失敗した操作を、実行済みの検索条件・取得位置で再試行する。
     async function retry(): Promise<void> {
         if (status === "searchError") {
             await search(submittedQuery);
@@ -175,84 +110,39 @@ export function useBookSearch() {
         }
     }
 
-    /** リクエストを一時制限し、待機時間経過後に手動操作を再び許可する。 */
     function startRetryCooldown(seconds: number): void {
         if (seconds === 0) return;
 
-        // タイマーの重複による早期解除を防ぐ。
-        if (retryTimerRef.current !== null) window.clearTimeout(retryTimerRef.current);
-
         setIsRetryBlocked(true);
-
         retryTimerRef.current = window.setTimeout(() => {
-            // 自動再試行はせず、利用者による次の操作を許可する。
-            setIsRetryBlocked(false);
             retryTimerRef.current = null;
+            setIsRetryBlocked(false);
         }, seconds * 1000);
+    }
+
+    function applyReadingRecordUpdates(updates: ReadingRecordUpdate[]): void {
+        if (updates.length === 0) return;
+
+        const updatesByVolumeId = new Map(
+            updates.map(({ volumeId, ...record }) => [volumeId, record]),
+        );
+        setItems((previous) =>
+            previous.map((item) => {
+                const record = updatesByVolumeId.get(item.googleVolumeId);
+                return record ? { ...item, ...record } : item;
+            }),
+        );
     }
 
     return {
         items,
-        submittedQuery,
         nextStartIndex,
         status,
         error,
         search,
         loadMore,
         retry,
+        applyReadingRecordUpdates,
         isRetryBlocked,
     };
-}
-
-/** 書籍検索APIを呼び出し、HTTPエラーを利用者向けの例外に変換する。 */
-async function fetchBooks(
-    query: string,
-    startIndex: number,
-    signal: AbortSignal,
-): Promise<BookSearchResponse> {
-    const params = new URLSearchParams({
-        q: query,
-        startIndex: startIndex.toString(),
-    });
-    const response = await fetch(`/api/books/search?${params}`, { signal });
-
-    const retryAfterSeconds = parseRetryAfter(response.headers.get("Retry-After"));
-
-    if (!response.ok) {
-        switch (response.status) {
-            case 400:
-                throw new BookApiError(
-                    response.status,
-                    "検索条件を確認して、もう一度お試しください。",
-                    retryAfterSeconds,
-                );
-            case 401:
-                throw new BookApiError(
-                    response.status,
-                    "もう一度ログインしてください。",
-                    retryAfterSeconds,
-                );
-            case 429:
-                throw new BookApiError(
-                    response.status,
-                    "検索回数の上限に達しました。しばらく待ってからお試しください。",
-                    retryAfterSeconds,
-                );
-            case 502:
-            case 503:
-            case 504:
-                throw new BookApiError(
-                    response.status,
-                    "現在、書籍情報を取得しにくい状況です。時間をおいて、もう一度お試しください。",
-                    retryAfterSeconds,
-                );
-            default:
-                throw new BookApiError(
-                    response.status,
-                    "書籍情報を取得できませんでした。時間をおいて、もう一度お試しください。",
-                    retryAfterSeconds,
-                );
-        }
-    }
-    return response.json();
 }

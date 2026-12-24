@@ -12,6 +12,21 @@ type AuthFixture = {
     hasSession: () => Promise<boolean>;
 };
 
+type SavedBook = {
+    volumeId: string;
+    recordId: string;
+    status: string;
+    hasFinishedAt: boolean;
+    sourceLetterId: string | null;
+    onboardingStatus: OnboardingStatus;
+};
+
+type RegistrationFixture = {
+    query: string;
+    volumeIds: string[];
+    readSavedBooks: () => Promise<SavedBook[]>;
+};
+
 const test = base.extend<{ onboardingStatus: OnboardingStatus; account: AuthFixture }>({
     onboardingStatus: ["completed", { option: true }],
     account: async ({ onboardingStatus, page }, runFixture) => {
@@ -93,6 +108,60 @@ const test = base.extend<{ onboardingStatus: OnboardingStatus; account: AuthFixt
     },
 });
 
+const registrationTest = test.extend<{ registration: RegistrationFixture }>({
+    registration: async ({ account }, runFixture) => {
+        const db = new Client({ connectionString: readE2eDatabaseUrl() });
+        const fixtureId = randomUUID();
+        const volumeIds = [`e2e_bulk_a_${fixtureId}`, `e2e_bulk_b_${fixtureId}`];
+        await db.connect();
+        try {
+            await runFixture({
+                query: `一括登録 ${fixtureId}`,
+                volumeIds,
+                readSavedBooks: async () => {
+                    const { rows } = await db.query<SavedBook>(
+                        `select b.google_volume_id as "volumeId", r.id as "recordId", r.status,
+                                r.finished_at is not null as "hasFinishedAt",
+                                r.source_letter_id as "sourceLetterId",
+                                u.onboarding_status as "onboardingStatus"
+                           from reading_records r
+                           join books b on r.book_id = b.id
+                           join "user" u on r.user_id = u.id
+                          where u.email = $1
+                          order by b.google_volume_id`,
+                        [account.email],
+                    );
+                    return rows;
+                },
+            });
+        } finally {
+            try {
+                // このテスト固有のVolume IDだけを後処理する。Userと認証行はaccountが片付ける。
+                await db.query("begin");
+                try {
+                    await db.query(
+                        `delete from reading_records
+                          using books, "user"
+                          where reading_records.book_id = books.id
+                            and reading_records.user_id = "user".id
+                            and "user".email = $1 and books.google_volume_id = any($2)`,
+                        [account.email, volumeIds],
+                    );
+                    await db.query("delete from books where google_volume_id = any($1)", [
+                        volumeIds,
+                    ]);
+                    await db.query("commit");
+                } catch (error) {
+                    await db.query("rollback");
+                    throw error;
+                }
+            } finally {
+                await db.end();
+            }
+        }
+    },
+});
+
 async function logIn(page: Page, account: AuthFixture) {
     await page.goto("/login");
     await page.getByLabel("メールアドレス", { exact: true }).fill(account.email);
@@ -106,6 +175,8 @@ async function logIn(page: Page, account: AuthFixture) {
 
 test("未認証の通常画面アクセスをログイン画面へ戻す", async ({ page }) => {
     await page.goto("/receive");
+    await expect(page).toHaveURL("/login");
+    await page.goto("/books/search");
     await expect(page).toHaveURL("/login");
     await expect(page.getByRole("heading", { name: "ログイン", exact: true })).toBeVisible();
 });
@@ -143,6 +214,8 @@ test.describe("STEP 1", () => {
         await expect(page.getByRole("heading", { name: "初回設定 STEP 1" })).toBeVisible();
         await page.goto("/receive");
         await expect(page).toHaveURL("/onboarding");
+        await page.goto("/books/search");
+        await expect(page).toHaveURL("/onboarding");
 
         await page.getByRole("button", { name: "後で登録する（スキップ）" }).click();
         await expect(page).toHaveURL("/receive");
@@ -158,6 +231,8 @@ test.describe("STEP 2", () => {
         await expect(page).toHaveURL("/onboarding");
         await expect(page.getByRole("heading", { name: "初回設定 STEP 2" })).toBeVisible();
         await page.goto("/receive");
+        await expect(page).toHaveURL("/onboarding");
+        await page.goto("/books/search");
         await expect(page).toHaveURL("/onboarding");
         await expect(page.getByRole("heading", { name: "初回設定 STEP 2" })).toBeVisible();
         await expect(page.getByRole("button", { name: "後で登録する（スキップ）" })).toHaveCount(0);
@@ -210,3 +285,128 @@ test("ログイン後の書籍検索で有効な書誌のみを返し、上流�
     });
     expect(await account.bookRequestCount()).toBe(2);
 });
+
+test("離脱確認のキャンセルで選択を保持し、破棄を確定した後に戻っても選択を復元しない", async ({
+    page,
+    account,
+}) => {
+    await logIn(page, account);
+    await expect(page).toHaveURL("/receive");
+    await page.goto("/books/search");
+    const search = page.getByRole("textbox", { name: "書籍の検索語" });
+    await search.fill("紙縒りの森");
+    await search.press("Enter");
+    await page.getByRole("button", { name: /紙縒りの森/ }).click();
+
+    const home = page.getByRole("link", { name: "Koyori" });
+    const cancel = page.waitForEvent("dialog").then(async (dialog) => {
+        expect(dialog.type()).toBe("confirm");
+        await dialog.dismiss();
+    });
+    await Promise.all([home.click(), cancel]);
+    await expect(page).toHaveURL("/books/search");
+    await expect(page.getByRole("button", { name: "1冊をまとめて登録する" })).toBeEnabled();
+
+    const discard = page.waitForEvent("dialog").then((dialog) => dialog.accept());
+    await Promise.all([home.click(), discard]);
+    await expect(page).toHaveURL("/receive");
+    await page.goBack();
+    await expect(page).toHaveURL("/books/search");
+    await expect(page.getByRole("button", { name: "0冊をまとめて登録する" })).toBeDisabled();
+});
+
+for (const layout of [
+    {
+        name: "PC・ライト",
+        viewport: { width: 1280, height: 800 },
+        colorScheme: "light",
+        reducedMotion: "no-preference",
+    },
+    {
+        name: "スマートフォン幅・ダーク",
+        viewport: { width: 390, height: 844 },
+        colorScheme: "dark",
+        reducedMotion: "reduce",
+    },
+] as const) {
+    registrationTest(
+        `${layout.name}で検索した2冊を同じ画面で登録し、本人のDB記録を確認する`,
+        async ({ page, baseURL, account, registration }) => {
+            await page.setViewportSize(layout.viewport);
+            await page.emulateMedia({
+                colorScheme: layout.colorScheme,
+                reducedMotion: layout.reducedMotion,
+            });
+            await page.route("**/*", (route) =>
+                new URL(route.request().url()).origin === baseURL
+                    ? route.continue()
+                    : route.abort(),
+            );
+            await logIn(page, account);
+            await expect(page).toHaveURL("/receive");
+            await page.goto("/books/search");
+            await expect(page.locator("html")).toHaveClass(
+                new RegExp(`\\b${layout.colorScheme}\\b`),
+            );
+
+            const search = page.getByRole("textbox", { name: "書籍の検索語" });
+            await search.fill(registration.query);
+            await search.press("Enter");
+
+            const morning = page.getByRole("button", { name: /紙縒りの朝/ });
+            const evening = page.getByRole("button", { name: /紙縒りの夕べ/ });
+            await morning.press("Space");
+            await expect(morning).toHaveAttribute("aria-pressed", "true");
+            const detail = page
+                .getByRole("list", { name: "検索結果" })
+                .getByRole("listitem")
+                .filter({ has: morning })
+                .getByRole("button", { name: "詳細" });
+            await detail.press("Enter");
+            const dialog = page.getByRole("dialog", { name: "書籍詳細" });
+            await expect(dialog.getByText("隔離E2E用の書誌詳細")).toBeVisible();
+            await page.keyboard.press("Escape");
+            await expect(dialog).toBeHidden();
+            await expect(detail).toBeFocused();
+            await expect(morning).toHaveAttribute("aria-pressed", "true");
+            await evening.press("Space");
+            await expect(evening).toHaveAttribute("aria-pressed", "true");
+            await expect(page.getByRole("button", { name: "選択中の本（2冊）" })).toHaveAttribute(
+                "aria-expanded",
+                "false",
+            );
+
+            const register = page.getByRole("button", { name: "2冊をまとめて登録する" });
+            await expect(register).toBeInViewport();
+            await register.press("Enter");
+            const success = page.getByRole("region", { name: "登録完了" });
+            await expect(success).toContainText("2冊を登録しました。");
+            await expect(success).toBeFocused();
+            await expect(page).toHaveURL("/books/search");
+            await expect(search).toHaveValue(registration.query);
+            await expect(page.getByRole("link", { name: "本棚を見る" })).toHaveAttribute(
+                "href",
+                "/library?tab=finished",
+            );
+
+            const saved = await registration.readSavedBooks();
+            expect(saved).toEqual(
+                registration.volumeIds.map((volumeId) => ({
+                    volumeId,
+                    recordId: expect.any(String),
+                    status: "finished",
+                    hasFinishedAt: true,
+                    sourceLetterId: null,
+                    onboardingStatus: "completed",
+                })),
+            );
+            for (const [index, title] of ["紙縒りの朝", "紙縒りの夕べ"].entries()) {
+                await expect(
+                    page.getByRole("link", { name: new RegExp(`読み終わった.*${title}`) }),
+                ).toHaveAttribute("href", `/library/${saved[index].recordId}`);
+            }
+            // 検索1枠・モーダル1枠・登録2枠。成功確認のための再取得は発生しない。
+            expect(await account.bookRequestCount()).toBe(4);
+        },
+    );
+}

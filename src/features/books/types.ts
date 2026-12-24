@@ -49,6 +49,8 @@ type BookRegistrationProof = {
     registrationProof: string;
 };
 
+export type BookSearchEntry = BookSearchItem & OwnReadingRecord & BookRegistrationProof;
+
 /**
  * 書籍検索GETの成功レスポンスDTO。
  *
@@ -56,7 +58,7 @@ type BookRegistrationProof = {
  * 各書籍に本人の読書状態と登録用トークンを付加する。
  */
 export type BookSearchResponse = Omit<BookSearchResult, "items"> & {
-    items: Array<BookSearchItem & OwnReadingRecord & BookRegistrationProof>;
+    items: BookSearchEntry[];
 };
 
 /**
@@ -75,4 +77,8 @@ export type RegisteredFinishedBook = {
     volumeId: string;
     readingRecordId: string;
     readingStatus: "finished";
+};
+
+export type ReadingRecordUpdate = OwnReadingRecord & {
+    volumeId: string;
 };

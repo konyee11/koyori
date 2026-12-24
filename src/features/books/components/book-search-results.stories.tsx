@@ -61,6 +61,7 @@ function SearchResultsPreview({ narrow }: { narrow?: boolean }) {
                 isSelected={isSelected}
                 onToggle={toggleSelection}
                 isSelectionFull={selectedBooks.length >= 10}
+                isSubmitting={false}
             />
         </div>
     );

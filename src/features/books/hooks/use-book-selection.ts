@@ -1,54 +1,57 @@
 "use client";
 
 import { useState } from "react";
-import type { BookSearchResponse } from "@/features/books/types";
+import type { BookSearchEntry } from "@/features/books/types";
 
-type SelectedBook = BookSearchResponse["items"][number];
+export const BOOK_SELECTION_LIMIT = 10;
 
 export function useBookSelection() {
-    const [selectedBooks, setSelectedBooks] = useState<SelectedBook[]>([]);
+    const [selectedBooks, setSelectedBooks] = useState<BookSearchEntry[]>([]);
 
-    // 選択・解除の処理
-    function toggleSelection(book: SelectedBook): void {
-        setSelectedBooks((prev) => {
-            // 選択済みなら解除する
-            if (prev.some((v) => v.googleVolumeId === book.googleVolumeId)) {
-                return prev.filter((v) => v.googleVolumeId !== book.googleVolumeId);
+    function toggleSelection(book: BookSearchEntry): void {
+        setSelectedBooks((previous) => {
+            if (previous.some((selected) => selected.googleVolumeId === book.googleVolumeId)) {
+                return previous.filter(
+                    (selected) => selected.googleVolumeId !== book.googleVolumeId,
+                );
             }
 
-            // 登録済み、または上限に達している場合は変更しない
-            if (book.readingRecordId !== null || prev.length >= 10) {
-                return prev;
+            if (book.readingRecordId !== null || previous.length >= BOOK_SELECTION_LIMIT) {
+                return previous;
             }
 
-            // 未選択の本を末尾に追加する
-            return [...prev, book];
+            return [...previous, book];
         });
     }
 
-    // 個別解除の処理
-    function removeSelection(volumeId: string) {
-        setSelectedBooks((prev) => {
-            return prev.filter((v) => v.googleVolumeId !== volumeId);
-        });
+    function removeSelection(volumeId: string): void {
+        setSelectedBooks((previous) => previous.filter((book) => book.googleVolumeId !== volumeId));
     }
 
-    // 全解除の処理
-    function clearSelection() {
+    function clearSelection(): void {
         setSelectedBooks([]);
     }
 
-    // 選択済みの判定
     function isSelected(volumeId: string): boolean {
-        return selectedBooks.some((v) => v.googleVolumeId === volumeId);
+        return selectedBooks.some((book) => book.googleVolumeId === volumeId);
     }
 
-    // 必要な状態と関数を返す
+    function refreshSelectedBooks(books: BookSearchEntry[]): void {
+        if (books.length === 0) return;
+
+        const byVolumeId = new Map(books.map((book) => [book.googleVolumeId, book]));
+        // 競合した本も選択に残し、対象と理由を確認してから個別に解除できるようにする。
+        setSelectedBooks((previous) =>
+            previous.map((book) => byVolumeId.get(book.googleVolumeId) ?? book),
+        );
+    }
+
     return {
         selectedBooks,
         toggleSelection,
         removeSelection,
         clearSelection,
         isSelected,
+        refreshSelectedBooks,
     };
 }

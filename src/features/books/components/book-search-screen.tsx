@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { BookSearchForm } from "@/features/books/components/book-search-form";
 import { useBookSearch } from "@/features/books/hooks/use-book-search";
 import { BookSearchResults } from "@/features/books/components/book-search-results.tsx";
@@ -8,32 +8,152 @@ import { InlineLoading } from "@/components/ui/inline-loading.tsx";
 import { ErrorState } from "@/components/ui/error-state.tsx";
 import { Button } from "@/components/ui/button";
 import { InlineNotice } from "@/components/ui/inline-notice.tsx";
-import { useBookSelection } from "@/features/books/hooks/use-book-selection.ts";
+import {
+    BOOK_SELECTION_LIMIT,
+    useBookSelection,
+} from "@/features/books/hooks/use-book-selection.ts";
 import { BookSelectionPanel } from "@/features/books/components/book-selection-panel.tsx";
 import { useNavigationGuard } from "@/components/providers/navigation-guard-provider.tsx";
+import { useBookRegistration } from "@/features/books/hooks/use-book-registration.ts";
+import { BookRegistrationSuccessPanel } from "@/features/books/components/book-registration-success-panel.tsx";
+import type { BookSearchEntry } from "@/features/books/types.ts";
 
-/**
- * 読了本の検索・選択・登録画面を統括する。
- */
 export function BookSearchScreen() {
+    const [visit, setVisit] = useState(0);
+
+    useLayoutEffect(() => {
+        // Next.jsは離脱した画面をActivityで保持する。戻った際に破棄済みの選択や中断した通信を復元しない。
+        return () => setVisit((previous) => previous + 1);
+    }, []);
+
+    return <BookSearchSession key={visit} />;
+}
+
+/** 読了本の検索・選択・登録を、画面に滞在している間だけ保持する。 */
+function BookSearchSession() {
     const [inputQuery, setInputQuery] = useState("");
-    const { items, nextStartIndex, status, error, search, loadMore, retry, isRetryBlocked } =
-        useBookSearch();
+    const [unconfirmedVolumeIds, setUnconfirmedVolumeIds] = useState<ReadonlySet<string>>(
+        () => new Set(),
+    );
+    const {
+        selectedBooks,
+        toggleSelection,
+        removeSelection,
+        clearSelection,
+        isSelected,
+        refreshSelectedBooks,
+    } = useBookSelection();
+    const {
+        items,
+        nextStartIndex,
+        status,
+        error,
+        search,
+        loadMore,
+        retry,
+        applyReadingRecordUpdates,
+        isRetryBlocked,
+    } = useBookSearch(applyCurrentBooks);
 
-    const { selectedBooks, toggleSelection, removeSelection, clearSelection, isSelected } =
-        useBookSelection();
+    const { isSubmitting, registerBooks } = useBookRegistration();
+    const [registrationError, setRegistrationError] = useState<string | null>(null);
+    const [registeredCount, setRegisteredCount] = useState<number | null>(null);
+    const registrationPanelRef = useRef<HTMLElement>(null);
+    const shouldRestorePanelFocus = useRef(false);
+    const isSearchBusy = status === "searching" || status === "loadingMore";
+    const hasBlockedSelection = selectedBooks.some(
+        (book) => book.readingRecordId !== null || unconfirmedVolumeIds.has(book.googleVolumeId),
+    );
+    const isRegistrationDisabled =
+        selectedBooks.length === 0 ||
+        isSubmitting ||
+        isSearchBusy ||
+        hasBlockedSelection ||
+        isRetryBlocked;
 
-    const { setIsBlocked } = useNavigationGuard();
+    function applyCurrentBooks(books: BookSearchEntry[]): void {
+        refreshSelectedBooks(books);
+        // 検索・詳細GETで状態を確認できた本だけ、未確認の印を外す。
+        setUnconfirmedVolumeIds((previous) => {
+            if (!books.some((book) => previous.has(book.googleVolumeId))) return previous;
+
+            const next = new Set(previous);
+            for (const book of books) next.delete(book.googleVolumeId);
+            return next;
+        });
+    }
+
+    async function handleRegister(): Promise<void> {
+        if (isRegistrationDisabled) return;
+
+        setRegistrationError(null);
+        const outcome = await registerBooks({
+            books: selectedBooks.map((book) => ({
+                volumeId: book.googleVolumeId,
+                registrationProof: book.registrationProof,
+            })),
+        });
+        if (outcome === null) return;
+
+        if (outcome.kind === "success") {
+            // コミット確認済みのDTOで該当行を同期し、成功確認のための再取得を省く。
+            applyReadingRecordUpdates(outcome.books);
+            clearSelection();
+            switchRegistrationPanel(outcome.books.length);
+            return;
+        }
+
+        setRegistrationError(outcome.message);
+        if (outcome.kind === "rechecked") {
+            const { confirmed, unconfirmedVolumeIds } = outcome.recheck;
+            applyCurrentBooks(confirmed);
+            applyReadingRecordUpdates(
+                confirmed.map(({ googleVolumeId: volumeId, readingStatus, readingRecordId }) =>
+                    readingStatus === null
+                        ? { volumeId, readingStatus: null, readingRecordId: null }
+                        : { volumeId, readingStatus, readingRecordId },
+                ),
+            );
+            if (unconfirmedVolumeIds.length > 0) {
+                setUnconfirmedVolumeIds(
+                    (previous) => new Set([...previous, ...unconfirmedVolumeIds]),
+                );
+            }
+        }
+    }
+
+    function handleToggleSelection(book: BookSearchEntry) {
+        if (
+            isSubmitting ||
+            (unconfirmedVolumeIds.has(book.googleVolumeId) && !isSelected(book.googleVolumeId))
+        ) {
+            return;
+        }
+        setRegisteredCount(null);
+        setRegistrationError(null);
+        toggleSelection(book);
+    }
+
+    function switchRegistrationPanel(count: number | null): void {
+        // 登録・閉じる操作でパネルが入れ替わるときは、パネル内にあったフォーカスを引き継ぐ。
+        shouldRestorePanelFocus.current =
+            registrationPanelRef.current?.contains(document.activeElement) ?? false;
+        setRegisteredCount(count);
+    }
 
     useEffect(() => {
-        // 未登録の選択がある場合は離脱確認を有効にする
-        setIsBlocked(selectedBooks.length > 0);
+        if (!shouldRestorePanelFocus.current) return;
+        registrationPanelRef.current?.focus({ preventScroll: true });
+        shouldRestorePanelFocus.current = false;
+    }, [registeredCount]);
 
-        // 画面離脱時や再同期前に離脱制御状態を解除する
-        return () => {
-            setIsBlocked(false);
-        };
-    }, [selectedBooks.length, setIsBlocked]);
+    const { setIsBlocked } = useNavigationGuard();
+    const hasUnsavedSelection = selectedBooks.some((book) => book.readingRecordId === null);
+
+    useEffect(() => {
+        setIsBlocked(hasUnsavedSelection);
+        return () => setIsBlocked(false);
+    }, [hasUnsavedSelection, setIsBlocked]);
 
     return (
         <div className="book-search-screen mx-auto flex w-full min-w-0 max-w-(--container-reading) flex-1 flex-col gap-5 px-4 py-6 sm:gap-6 sm:px-6 sm:py-10">
@@ -47,6 +167,7 @@ export function BookSearchScreen() {
                 onSearch={search}
                 isSearching={status === "searching"}
                 isRetryBlocked={isRetryBlocked}
+                isSubmitting={isSubmitting}
             />
 
             {status === "idle" && (
@@ -64,8 +185,9 @@ export function BookSearchScreen() {
                     className="mx-auto"
                     heading="書籍を検索できませんでした"
                     description={error}
+                    role="alert"
                 >
-                    <Button onClick={retry} disabled={isRetryBlocked}>
+                    <Button onClick={retry} disabled={isRetryBlocked || isSubmitting}>
                         もう一度試す
                     </Button>
                 </ErrorState>
@@ -76,8 +198,10 @@ export function BookSearchScreen() {
                     <BookSearchResults
                         items={items}
                         isSelected={isSelected}
-                        onToggle={toggleSelection}
-                        isSelectionFull={selectedBooks.length >= 10}
+                        onToggle={handleToggleSelection}
+                        isSelectionFull={selectedBooks.length >= BOOK_SELECTION_LIMIT}
+                        isSubmitting={isSubmitting}
+                        unconfirmedVolumeIds={unconfirmedVolumeIds}
                     />
                 )}
 
@@ -101,7 +225,7 @@ export function BookSearchScreen() {
                     className="self-center"
                     variant="outline"
                     onClick={loadMore}
-                    disabled={isRetryBlocked}
+                    disabled={isRetryBlocked || isSubmitting}
                 >
                     もっと見る
                 </Button>
@@ -112,19 +236,39 @@ export function BookSearchScreen() {
             )}
 
             {status === "loadMoreError" && (
-                <InlineNotice variant="error" heading="追加取得できませんでした">
+                <InlineNotice variant="error" heading="追加取得できませんでした" role="alert">
                     {error}
-                    <Button onClick={retry} disabled={isRetryBlocked}>
+                    <Button onClick={retry} disabled={isRetryBlocked || isSubmitting}>
                         もう一度試す
                     </Button>
                 </InlineNotice>
             )}
 
-            <BookSelectionPanel
-                selectedBooks={selectedBooks}
-                onRemove={removeSelection}
-                onClear={clearSelection}
-            />
+            {registeredCount === null ? (
+                <BookSelectionPanel
+                    panelRef={registrationPanelRef}
+                    selectedBooks={selectedBooks}
+                    onRemove={(volumeId) => {
+                        removeSelection(volumeId);
+                        setRegistrationError(null);
+                    }}
+                    onClear={() => {
+                        clearSelection();
+                        setRegistrationError(null);
+                    }}
+                    registrationError={registrationError}
+                    isSubmitting={isSubmitting}
+                    unconfirmedVolumeIds={unconfirmedVolumeIds}
+                    onRegister={handleRegister}
+                    isRegistrationDisabled={isRegistrationDisabled}
+                />
+            ) : (
+                <BookRegistrationSuccessPanel
+                    panelRef={registrationPanelRef}
+                    registeredCount={registeredCount}
+                    onClose={() => switchRegistrationPanel(null)}
+                />
+            )}
         </div>
     );
 }

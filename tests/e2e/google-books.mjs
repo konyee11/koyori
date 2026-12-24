@@ -11,15 +11,45 @@ globalThis.fetch = async (input, init) => {
     if (
         request.method !== "GET" ||
         url.origin !== "https://www.googleapis.com" ||
+        params.get("key") !== marker
+    ) {
+        throw new Error("Unexpected E2E fetch");
+    }
+
+    const bulkDetail = /^\/books\/v1\/volumes\/(e2e_bulk_([ab])_[0-9a-f-]{36})$/.exec(url.pathname);
+    if (bulkDetail) {
+        const [, id, book] = bulkDetail;
+        return Response.json({
+            id,
+            volumeInfo: {
+                title: book === "a" ? "紙縒りの朝" : "紙縒りの夕べ",
+                description: "隔離E2E用の書誌詳細",
+            },
+        });
+    }
+
+    if (
         url.pathname !== "/books/v1/volumes" ||
-        params.get("key") !== marker ||
         params.get("maxResults") !== "10" ||
         params.get("startIndex") !== "0"
     ) {
         throw new Error("Unexpected E2E fetch");
     }
 
-    switch (params.get("q")) {
+    const query = params.get("q") ?? "";
+    const bulkFixture = /^一括登録 ([0-9a-f-]{36})$/.exec(query);
+    if (bulkFixture) {
+        const [, fixtureId] = bulkFixture;
+        return Response.json({
+            totalItems: 2,
+            items: [
+                { id: `e2e_bulk_a_${fixtureId}`, volumeInfo: { title: "紙縒りの朝" } },
+                { id: `e2e_bulk_b_${fixtureId}`, volumeInfo: { title: "紙縒りの夕べ" } },
+            ],
+        });
+    }
+
+    switch (query) {
         case "紙縒りの森":
             return Response.json({
                 totalItems: 2,

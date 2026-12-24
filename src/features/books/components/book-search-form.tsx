@@ -11,6 +11,7 @@ type BookSearchFormProps = {
     onSearch: (query: string) => void;
     isSearching: boolean;
     isRetryBlocked: boolean;
+    isSubmitting: boolean;
 };
 
 export function BookSearchForm({
@@ -19,21 +20,16 @@ export function BookSearchForm({
     onSearch,
     isSearching,
     isRetryBlocked,
+    isSubmitting,
 }: BookSearchFormProps) {
     // フォーム送信を受け付け、検証済みの検索語を親へ通知する。
     function handleFormSubmit(event: SubmitEvent<HTMLFormElement>) {
         event.preventDefault();
 
-        // 検索中の二重送信を防ぐ。
-        if (isSearching || isRetryBlocked) return;
+        if (isSearching || isRetryBlocked || isSubmitting) return;
 
-        // 入力値の前後の空白を除去する。
         const input = query.trim();
-
-        // 空文字・空白のみの場合は検索しない。
         if (!input) return;
-
-        // 検索処理を親コンポーネントへ委譲する。
         onSearch(input);
     }
 
@@ -47,12 +43,14 @@ export function BookSearchForm({
                 <Input
                     className="rounded-full pr-12 pl-10"
                     value={query}
+                    disabled={isSubmitting}
                     onChange={(event) => {
                         onQueryChange(event.target.value);
                     }}
-                    // Enterキー入力がIME変換中であればフォーム送信をしない
                     onKeyDown={(event) => {
-                        if (event.key === "Enter" && event.nativeEvent.isComposing) {
+                        // compositionendが先に届く環境では、IME処理を示すキーコードも確認する。
+                        const { isComposing, keyCode } = event.nativeEvent;
+                        if (event.key === "Enter" && (isComposing || keyCode === 229)) {
                             event.preventDefault();
                         }
                     }}
@@ -66,6 +64,7 @@ export function BookSearchForm({
                         size="icon"
                         className="absolute top-1/2 right-0 -translate-y-1/2 rounded-full"
                         aria-label="検索語をクリア"
+                        disabled={isSubmitting}
                         onClick={() => onQueryChange("")}
                     >
                         <XIcon />
@@ -79,7 +78,7 @@ export function BookSearchForm({
                 aria-label="検索"
                 loading={isSearching}
                 loadingLabel="検索中..."
-                disabled={!query.trim() || isRetryBlocked}
+                disabled={!query.trim() || isRetryBlocked || isSubmitting}
             >
                 <ArrowRightIcon aria-hidden="true" />
             </Button>

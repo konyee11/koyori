@@ -1,6 +1,7 @@
 import { spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import { parseEnv } from "node:util";
 import { readE2eDatabaseUrl } from "./e2e-database.mts";
 
@@ -39,10 +40,10 @@ const serverEnv: NodeJS.ProcessEnv = {
     NEXT_TELEMETRY_DISABLED: "1",
 };
 
-function runPnpm(args: string[]): Promise<number> {
+function runPnpm(args: string[], env = serverEnv): Promise<number> {
     return new Promise((resolve, reject) => {
         const child = spawn("pnpm", args, {
-            env: serverEnv,
+            env,
             stdio: "inherit",
             shell: process.platform === "win32",
         });
@@ -51,7 +52,13 @@ function runPnpm(args: string[]): Promise<number> {
     });
 }
 
-const buildStatus = await runPnpm(["build"]);
+// ビルド時のnext/fontも外部へ接続させず、E2E用のフォント定義を使う。
+const buildStatus = await runPnpm(["build"], {
+    ...serverEnv,
+    NEXT_FONT_GOOGLE_MOCKED_RESPONSES: fileURLToPath(
+        new URL("../tests/e2e/google-fonts.cjs", import.meta.url),
+    ),
+});
 process.exitCode =
     buildStatus === 0
         ? await runPnpm([
