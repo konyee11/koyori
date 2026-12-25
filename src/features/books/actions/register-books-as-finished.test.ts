@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { registerBooksAsFinishedAction } from "@/features/books/actions/register-books-as-finished";
 import { BookAlreadyRegisteredError, BookApiQuotaExceededError } from "@/features/books/errors";
@@ -8,6 +8,8 @@ import {
 } from "@/features/books/services/google-books-client";
 import { registerBooksAsFinished } from "@/features/books/services/register-books-as-finished";
 import type { RegisteredFinishedBook } from "@/features/books/types";
+import { registerOnboardingStep1BooksAction } from "@/features/onboarding/actions/register-step1-books";
+import { registerOnboardingStep1Books } from "@/features/onboarding/services/register-step1-books";
 import { InvalidOnboardingStatusError } from "@/features/onboarding/errors";
 import type { AppErrorCode } from "@/lib/action-result";
 
@@ -22,7 +24,9 @@ vi.mock("@/features/books/services/register-books-as-finished", () => ({
     registerBooksAsFinished: vi.fn(),
 }));
 
-const register = vi.mocked(registerBooksAsFinished);
+vi.mock("@/features/onboarding/services/register-step1-books", () => ({
+    registerOnboardingStep1Books: vi.fn(),
+}));
 const userId = "session-user";
 const requestHeaders = new Headers({ Cookie: "test-session=fixture" });
 const input = {
@@ -43,35 +47,58 @@ function failure(code: AppErrorCode) {
     return { success: false, error: { code, message: expect.stringMatching(/\S/) } };
 }
 
-describe("registerBooksAsFinishedAction", () => {
+describe.each([
+    {
+        name: "通常登録",
+        action: registerBooksAsFinishedAction,
+        requiredStatus: "completed",
+        register: vi.mocked(registerBooksAsFinished),
+        otherRegister: vi.mocked(registerOnboardingStep1Books),
+    },
+    {
+        name: "STEP 1登録",
+        action: registerOnboardingStep1BooksAction,
+        requiredStatus: "step1",
+        register: vi.mocked(registerOnboardingStep1Books),
+        otherRegister: vi.mocked(registerBooksAsFinished),
+    },
+])("$name Action", ({ action, requiredStatus, register, otherRegister }) => {
     beforeEach(() => {
         vi.resetAllMocks();
         getHeaders.mockResolvedValue(requestHeaders);
-        getSession.mockResolvedValue({ user: { id: userId, onboardingStatus: "completed" } });
+        getSession.mockResolvedValue({ user: { id: userId, onboardingStatus: requiredStatus } });
+    });
+
+    afterEach(() => {
+        // 共通処理でも、片方の入口からもう片方のServiceへ接続しない。
+        expect(otherRegister).not.toHaveBeenCalled();
     });
 
     it("セッションがなければ登録を拒否する", async () => {
         getSession.mockResolvedValueOnce(null);
 
-        expect(await registerBooksAsFinishedAction(input)).toEqual(failure("UNAUTHENTICATED"));
+        expect(await action(input)).toEqual(failure("UNAUTHENTICATED"));
         expect(getSession).toHaveBeenCalledExactlyOnceWith({ headers: requestHeaders });
         expect(register).not.toHaveBeenCalled();
     });
 
-    it.each(["step1", "step2"])("オンボーディングが%sなら登録を拒否する", async (status) => {
-        getSession.mockResolvedValueOnce({ user: { id: userId, onboardingStatus: status } });
+    it.each(["step1", "step2", "completed"].filter((status) => status !== requiredStatus))(
+        "オンボーディングが%sなら登録を拒否する",
+        async (status) => {
+            getSession.mockResolvedValueOnce({ user: { id: userId, onboardingStatus: status } });
 
-        expect(await registerBooksAsFinishedAction(input)).toEqual(failure("ONBOARDING_REQUIRED"));
-        expect(register).not.toHaveBeenCalled();
-    });
+            expect(await action(input)).toEqual(failure("ONBOARDING_REQUIRED"));
+            expect(register).not.toHaveBeenCalled();
+        },
+    );
 
     it.each([
         ["不正なVolume ID", { books: [{ volumeId: "bad/id" }] }],
         ["クライアント指定の本人ID", { ...input, userId: "other-user" }],
+        ["クライアント指定の進捗", { ...input, onboardingStatus: "completed" }],
+        ["クライアント指定の登録モード", { ...input, requiredStatus: "step1" }],
     ])("%sが含まれる入力をServiceへ渡さず拒否する", async (_label, invalidInput) => {
-        expect(await registerBooksAsFinishedAction(invalidInput)).toEqual(
-            failure("VALIDATION_ERROR"),
-        );
+        expect(await action(invalidInput)).toEqual(failure("VALIDATION_ERROR"));
         expect(register).not.toHaveBeenCalled();
     });
 
@@ -83,7 +110,7 @@ describe("registerBooksAsFinishedAction", () => {
         }));
         register.mockResolvedValueOnce(data);
 
-        expect(await registerBooksAsFinishedAction(input)).toEqual({ success: true, data });
+        expect(await action(input)).toEqual({ success: true, data });
         expect(getSession).toHaveBeenCalledExactlyOnceWith({ headers: requestHeaders });
         expect(register).toHaveBeenCalledExactlyOnceWith(userId, input.books);
     });
@@ -95,7 +122,7 @@ describe("registerBooksAsFinishedAction", () => {
     ] as const)("Serviceの業務例外を%sから%sへ変換し、再試行しない", async (error, code) => {
         register.mockRejectedValueOnce(error);
 
-        expect(await registerBooksAsFinishedAction(input)).toEqual(failure(code));
+        expect(await action(input)).toEqual(failure(code));
         expect(register).toHaveBeenCalledExactlyOnceWith(userId, input.books);
     });
 
@@ -106,7 +133,7 @@ describe("registerBooksAsFinishedAction", () => {
             error.message = "private-upstream-response-fixture";
             register.mockRejectedValueOnce(error);
 
-            const result = await registerBooksAsFinishedAction(input);
+            const result = await action(input);
 
             expect(result).toEqual(failure(actionCode));
             expect(JSON.stringify(result)).not.toContain(error.message);
@@ -119,7 +146,7 @@ describe("registerBooksAsFinishedAction", () => {
         const secret = "private-credential-fixture";
         register.mockRejectedValueOnce(new Error(internalDetail, { cause: new Error(secret) }));
 
-        const result = await registerBooksAsFinishedAction(input);
+        const result = await action(input);
 
         expect(result).toEqual({
             success: false,

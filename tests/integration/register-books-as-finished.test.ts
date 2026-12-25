@@ -13,6 +13,8 @@ import { GoogleBooksError } from "@/features/books/services/google-books-client"
 import { registerBooksAsFinishedInTransaction } from "@/features/books/services/register-books-as-finished-in-transaction";
 import { registerBooksAsFinished } from "@/features/books/services/register-books-as-finished";
 import { InvalidOnboardingStatusError } from "@/features/onboarding/errors";
+import { registerOnboardingStep1Books } from "@/features/onboarding/services/register-step1-books";
+import { skipOnboardingStep1 } from "@/features/onboarding/services/skip-step1";
 
 vi.mock("@/features/books/services/get-book", () => ({ getBook: vi.fn() }));
 
@@ -31,7 +33,7 @@ describe("読了本一括登録の実PostgreSQL結合", () => {
         return id;
     }
 
-    async function createUser(onboardingStatus: "completed" | "step1" = "completed") {
+    async function createUser(onboardingStatus: "completed" | "step1" | "step2" = "completed") {
         const id = `bulk-test-${randomUUID()}`;
         await db.insert(user).values({
             id,
@@ -105,6 +107,15 @@ describe("読了本一括登録の実PostgreSQL結合", () => {
     function register(userId: string, ids: string[]) {
         return track(
             registerBooksAsFinished(
+                userId,
+                ids.map((volumeId) => ({ volumeId })),
+            ),
+        );
+    }
+
+    function registerStep1(userId: string, ids: string[]) {
+        return track(
+            registerOnboardingStep1Books(
                 userId,
                 ids.map((volumeId) => ({ volumeId })),
             ),
@@ -463,5 +474,164 @@ describe("読了本一括登録の実PostgreSQL結合", () => {
         expect(await readProgress(userId)).toBe("step1");
         expect(await readRecords(userId)).toEqual([]);
         expect(await readBooks(ids)).toEqual([]);
+    });
+
+    it.each([1, 10])("STEP 1で%i冊の登録とstep2への更新を同時に確定する", async (count) => {
+        const userId = await createUser("step1");
+        const ids = Array.from({ length: count }, () => newVolumeId());
+
+        const result = await registerStep1(userId, ids);
+
+        expect(await readProgress(userId)).toBe("step2");
+        const stored = await readRecords(userId);
+        expect(stored).toHaveLength(count);
+        expect(result).toEqual(
+            expect.arrayContaining(
+                stored.map(({ volumeId, record }) => ({
+                    volumeId,
+                    readingRecordId: record.id,
+                    readingStatus: "finished",
+                })),
+            ),
+        );
+        for (const { record } of stored) {
+            expect(record).toMatchObject({
+                status: "finished",
+                sourceLetterId: null,
+                finishedAt: expect.any(Date),
+            });
+        }
+        expect(await readQuota(userId)).toBe(count);
+    });
+
+    it.each(["step2", "completed"] as const)("STEP 1の入口は%sの本人を拒否する", async (status) => {
+        const userId = await createUser(status);
+        const ids = [newVolumeId()];
+        await expect(registerStep1(userId, ids)).rejects.toBeInstanceOf(
+            InvalidOnboardingStatusError,
+        );
+        expect(loadBook).not.toHaveBeenCalled();
+        expect(await readProgress(userId)).toBe(status);
+        expect(await readRecords(userId)).toEqual([]);
+        expect(await readBooks(ids)).toEqual([]);
+        expect(await readQuota(userId)).toBeUndefined();
+    });
+
+    it("STEP 1の対象に既登録があれば新規登録と進捗更新を行わない", async () => {
+        const userId = await createUser("step1");
+        const existing = await createBook(newVolumeId());
+        const record = await createRecord(userId, existing.id, "finished");
+        const id = newVolumeId();
+
+        await expect(registerStep1(userId, [id, existing.googleVolumeId])).rejects.toBeInstanceOf(
+            BookAlreadyRegisteredError,
+        );
+        expect(loadBook).not.toHaveBeenCalled();
+        expect(await readProgress(userId)).toBe("step1");
+        expect(await readRecords(userId)).toEqual([{ volumeId: existing.googleVolumeId, record }]);
+        expect(await readBooks([id])).toEqual([]);
+        expect(await readQuota(userId)).toBeUndefined();
+    });
+
+    it("STEP 1の外部検証が失敗しても進捗・読書記録は変えない", async () => {
+        const userId = await createUser("step1");
+        const ids = [newVolumeId(), newVolumeId()];
+        const failure = new GoogleBooksError("TIMEOUT");
+        loadBook.mockRejectedValueOnce(failure);
+
+        await expect(registerStep1(userId, ids)).rejects.toBe(failure);
+        expect(await readProgress(userId)).toBe("step1");
+        expect(await readRecords(userId)).toEqual([]);
+        expect(await readBooks(ids)).toEqual([]);
+        expect(await readQuota(userId)).toBe(2);
+    });
+
+    it("STEP 1で実際の登録と進捗更新が済んだ後の例外で全件ロールバックする", async () => {
+        const userId = await createUser("step1");
+        const ids = [newVolumeId(), newVolumeId()];
+        const failure = new Error("business transaction failed before commit");
+        const transact = db.transaction.bind(db);
+        const load = loadBook.getMockImplementation();
+        if (!load) throw new Error("Missing fixture for getBook");
+        // 本物の利用枠予約Txが完了した後、業務Txだけに途中例外を注入する。
+        // スキーマや外部のDBには変更を加えず、本物のPostgreSQLのROLLBACKを確認する。
+        loadBook.mockImplementationOnce(async (input) => {
+            vi.spyOn(db, "transaction").mockImplementationOnce((work, config) =>
+                transact(async (tx) => {
+                    await work(tx);
+                    const [current] = await tx.select().from(user).where(eq(user.id, userId));
+                    const records = await tx
+                        .select()
+                        .from(readingRecords)
+                        .where(eq(readingRecords.userId, userId));
+                    expect(current.onboarding_status).toBe("step2");
+                    expect(records).toHaveLength(ids.length);
+                    throw failure;
+                }, config),
+            );
+            return load(input);
+        });
+
+        try {
+            await expect(registerStep1(userId, ids)).rejects.toBe(failure);
+        } finally {
+            vi.restoreAllMocks();
+        }
+        expect(await readProgress(userId)).toBe("step1");
+        expect(await readRecords(userId)).toEqual([]);
+        expect(await readBooks(ids)).toEqual([]);
+        expect(await readQuota(userId)).toBe(2);
+    });
+
+    it("STEP 1の外部検証中にスキップが成立すれば登録はロック後に拒否される", async () => {
+        const userId = await createUser("step1");
+        const ids = [newVolumeId()];
+        const release = pauseBookLoads();
+        const registration = registerStep1(userId, ids);
+        await vi.waitFor(() => expect(loadBook).toHaveBeenCalledTimes(1));
+
+        await skipOnboardingStep1(userId);
+        release();
+
+        await expect(registration).rejects.toBeInstanceOf(InvalidOnboardingStatusError);
+        expect(await readProgress(userId)).toBe("completed");
+        expect(await readRecords(userId)).toEqual([]);
+        expect(await readBooks(ids)).toEqual([]);
+        expect(await readQuota(userId)).toBe(1);
+    });
+
+    it("STEP 1の登録とスキップが同じ本人行のロックを待つと片方だけ成立する", async () => {
+        const userId = await createUser("step1");
+        const ids = [newVolumeId(), newVolumeId()];
+        const release = pauseBookLoads();
+        const registration = registerStep1(userId, ids);
+        await vi.waitFor(() => expect(loadBook).toHaveBeenCalledTimes(2));
+
+        await withLocker(async (client) => {
+            await client.query('SELECT id FROM "user" WHERE id = $1 FOR UPDATE NOWAIT', [userId]);
+            release();
+            await waitForBlockedSessions(client, 1);
+            const skip = track(skipOnboardingStep1(userId));
+            const results = Promise.allSettled([registration, skip]);
+            await waitForBlockedSessions(client, 2);
+            await client.query("COMMIT");
+
+            const [registered, skipped] = await results;
+            if (registered.status === "fulfilled") {
+                expect(skipped).toEqual({
+                    status: "rejected",
+                    reason: expect.any(InvalidOnboardingStatusError),
+                });
+                expect(await readProgress(userId)).toBe("step2");
+                expect(await readRecords(userId)).toHaveLength(2);
+                expect(await readBooks(ids)).toHaveLength(2);
+            } else {
+                expect(registered.reason).toBeInstanceOf(InvalidOnboardingStatusError);
+                expect(skipped.status).toBe("fulfilled");
+                expect(await readProgress(userId)).toBe("completed");
+                expect(await readRecords(userId)).toEqual([]);
+                expect(await readBooks(ids)).toEqual([]);
+            }
+        });
     });
 });
