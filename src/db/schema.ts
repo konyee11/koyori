@@ -56,6 +56,12 @@ export const readingRecords = pgTable(
 
         status: text("status").notNull(),
 
+        createdAt: timestamp("created_at", {
+            withTimezone: true,
+        })
+            .notNull()
+            .defaultNow(),
+
         finishedAt: timestamp("finished_at", {
             withTimezone: true,
         }),

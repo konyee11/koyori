@@ -86,7 +86,7 @@ KoyoriのDB設計の核心は、**「手紙」「配信履歴」「読書記録�
 
 ![全体ER図](../assets/03-01-database-er-diagram.svg)
 
-以下のMermaidは編集可能な概念ER図として維持する。上のSVGは視認性を重視した全体図で、物理制約の正本は本文とする。
+以下のMermaidは編集可能な概念ER図として維持する。上のSVGは視認性を重視した全体図で、物理制約の正本は本文とする。 ReadingRecordのP06-B追加列 `created_at` は本文と下記Mermaidに反映済み。SVGは追加前の版。
 
 ```mermaid
 erDiagram
@@ -136,6 +136,7 @@ erDiagram
         uuid book_id FK
         uuid source_letter_id FK
         string status
+        datetime created_at
         datetime finished_at
     }
     FEEDBACK {
@@ -355,6 +356,8 @@ User・session・account・verification・rate_limitの完全な物理定義は`
 
 ![書籍・読書記録ER図](../assets/03-03-book-reading-record-er-diagram.svg)
 
+> 図03-03はP06-BのReadingRecord.created_at追加前の版。最新版は本章のカラム定義と全体Mermaid ER図を参照する。Figma原本・SVGの改訂は別途行う。
+
 ### 4.1 Book（`books`）
 
 Google Books API v1を**書籍検索・書誌表示の単独取得元として正式採用**する。要件定義のBR-17（Google Volume IDを同一書籍判定に使用）は維持する。NDL・有料書誌APIのMVP併用は行わない。
@@ -377,7 +380,7 @@ Google Books API v1を**書籍検索・書誌表示の単独取得元として�
 **UX・取得性能の方針（基本設計にも反映）**
 
 - **外部書籍検索（オンボーディングSTEP 1・通常の`/books/search`）は検索ボタン／Enterによる明示検索・初回最大10件・「もっと見る」による最大10件ずつの追加取得に統一**した。古い検索レスポンスは破棄し、検索のたびに全画面をブロックしない。約400msのデバウンス・初回20件は旧検討値で、外部書籍検索には採用しない。登録済み書籍の即時絞り込みは別の操作として維持する。
-- 読書リストの初期取得は12〜20冊程度でページネーションし、書誌APIへの同時問い合わせは当初最大4件程度から実測で調整する。
+- P06-Bでは読書リストを1ページ最大12冊で取得し、書誌APIへの同時問い合わせは最大4件とする。DBのページ取得と書誌取得を分離し、ページ有無を判定するための13件目には書誌APIを呼ばない。
 - 同一処理中の同一Volume ID取得をまとめる。キャッシュはGoogleレスポンスヘッダーと利用条件が認める範囲に限り、許可されない場合は保存しない。
 - Google APIのタイムアウト・429・一時障害は書誌情報のエラーとして扱い、Book・ReadingRecord・Letterの業務データは維持する。回数を限定した再試行と個別の再取得UIを用意する。
 - 手紙受信とGoogle Books取得を分離。**開封前に書誌情報・本文を受取人へ返さない**という要件を守り、開封後は書誌情報の読み込みが本文表示を妨げないようにする。
@@ -402,6 +405,7 @@ Google Books API v1を**書籍検索・書誌表示の単独取得元として�
 | `book_id`          | `uuid`        | 不可   | なし                | `Book.id`へのFK                                                                                             |
 | `source_letter_id` | `uuid`        | **可** | NULL（省略可）      | `Letter.id`。自由登録・読書記録なしの任意読了登録ではNULL。既存`want_to_read`の任意読了登録では元の値を維持 |
 | `status`           | `text`        | 不可   | なし                | `want_to_read` / `finished` の2値のみ                                                                       |
+| `created_at`       | `timestamptz` | 不可   | `now()`             | Koyoriで読書記録を新規登録した日時。状態変更時は維持する（P06-B追加）                                       |
 | `finished_at`      | `timestamptz` | **可** | なし                | **Koyori上で「読み終わった」と登録・変更した日時**。実際に読み終えた過去の日付を表すものではない            |
 
 **確定した制約・挙動**
@@ -414,6 +418,9 @@ Google Books API v1を**書籍検索・書誌表示の単独取得元として�
 6. `UNIQUE (user_id, id)`：`ProfileBook(user_id, reading_record_id)`の参照先キー（前から確定）。`UNIQUE (id, source_letter_id)`：後述の`Feedback`複合FKの参照先キー（今回確定）。主キー`id`だけでは複合FKを作れないため、別のUNIQUEが必要。
 7. `finished_at`は`want_to_read → finished`への状態遷移時、直接読了登録時にサーバーで設定。読みたい状態への登録ではNULL。送信通知・世代計算には現在の状態と推薦元の参照を使用する。
 8. **2026-11-25更新（BR-46）**：「見送る」の任意読了登録ONで既存`want_to_read`を`finished`へ更新する場合、`source_letter_id`を保持して`finished_at`を設定する。OFFは記録変更なし。新規通知なし。選択状態と必要な更新は1トランザクションで確定する。
+9. **P06-B（2026-12-24確定）**：新規登録時に `created_at` をDBの既定値で設定し、読了等の状態変更では維持する。削除後の再登録は新規記録として設定する。
+
+**並び順・移行（P06-B）**：本人・状態・推薦元条件で絞り、`want_to_read`は`created_at DESC, id DESC`、`finished`は`finished_at DESC, id DESC`。OFFSETとLIMIT 13で最大12件表示・次ページの有無を判定する。新規マイグレーションで一時的にNULL可の列を追加し、既存の読了記録は`finished_at`、既存の読みたい記録は移行実行時のDB時刻で補完した後、`DEFAULT now()`と`NOT NULL`を設定する。補完は元の登録日時の復元ではない。旧アプリのINSERTとも互換性を維持する。実DBで既存行・制約・状態変更時の保持・新規INSERT・順序を検証し、Preview・Productionは運用手順に従う。[ADR-025](../adr/0025-library-reading-records.md)参照。
 
 **削除時の動作**：ADR-015の本人User先行ロックと対象ReadingRecord再検証のもとで読書記録を削除でき、`ProfileBook`の該当登録はCASCADEで消去する。一方、`Feedback`は維持し、第7.1節の列限定`SET NULL`で読書記録への参照だけ解除する。配信履歴・送信済み通知・既存の推薦手紙の世代関係は維持する。
 
@@ -435,7 +442,7 @@ Google Books API v1を**書籍検索・書誌表示の単独取得元として�
 
 ### 4.4 書籍APIの本人単位レート制限補助表
 
-P05で検索・詳細GETが共有する`book_api_rate_limits`を導入した。P06-Aでは同じ本人User IDの1行を一括登録にも共用する。既存の表・制約を再利用するためマイグレーションは不要。HTTP・Action契約は[書籍API設計](api/03-books-reading-records.md)第9.6・10.4・10.7節を参照する。
+P05で検索・詳細GETが共有する`book_api_rate_limits`を導入した。P06-Aでは同じ本人User IDの1行を一括登録にも共用する。P06-Bでは本棚・本人読書記録詳細の書誌取得にも共用する。利用枠の表・制約の追加マイグレーションは不要。HTTP・Action契約は[書籍API設計](api/03-books-reading-records.md)第9.6・10.4・10.7節を参照する。
 
 | カラム              | 型            | NULL | 制約・用途                                   |
 | ------------------- | ------------- | ---- | -------------------------------------------- |
@@ -443,7 +450,7 @@ P05で検索・詳細GETが共有する`book_api_rate_limits`を導入した。P
 | `window_started_at` | `timestamptz` | 不可 | 現在の固定窓の開始時刻                       |
 | `request_count`     | `integer`     | 不可 | 現在の固定窓で予約済みの枠数。1〜30          |
 
-- `reserveBookApiQuota`はGETの1枠または登録冊数分を、独立した短いTxで原子的に予約する。初回行・競合の同期点は`user_id`の一意性。カウンター行のロック取得後にDB時刻を一度評価し、同じ値で窓の期限と次の開始時刻を判定する。
+- `reserveBookApiQuota`はGETの1枠、登録冊数分、または本棚・本人読書記録詳細で取得対象となる書誌件数分を、独立した短いTxで原子的に予約する。初回行・競合の同期点は`user_id`の一意性。カウンター行のロック取得後にDB時刻を一度評価し、同じ値で窓の期限と次の開始時刻を判定する。
 - 初回または60秒以上経過した窓は要求枠数で開始する。有効な窓は予約済み枠と要求枠の合計が30以下の場合だけ加算する。拒否では加算・部分予約・窓延長を行わない。予約を確認できなければ内部エラーとし、外部通信や登録を行わない。
 - 予約は外部通信および登録の業務Txに先行してコミットする。署名検証で外部通信を省いた書籍も予約数に含め、後続が失敗しても枠を返却しない。
 - P05のGET側の検証記録は[Issue #59](https://github.com/konyee11/koyori/issues/59)を参照する。P06-AではGETと複数枠登録の混在・競合、残枠不足、ロック待機中の窓切り替え、本人分離・退会CASCADEを実PostgreSQLで検証する。

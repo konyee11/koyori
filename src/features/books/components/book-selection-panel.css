@@ -1,0 +1,35 @@
+/* 固定選択パネルを表示する画面だけ、ナビとの間隔を確保する。 */
+html:has(.book-selection-panel) {
+    --book-selection-bottom: calc(1rem + env(safe-area-inset-bottom, 0px));
+    scroll-padding-bottom: min(80dvh, calc(var(--book-selection-bottom) + 10rem));
+}
+
+html:has(.floating-navigation):has(.book-selection-panel) {
+    --book-selection-bottom: calc(122px + 0.875rem + env(safe-area-inset-bottom, 0px));
+    scroll-padding-bottom: min(80dvh, calc(var(--book-selection-bottom) + 10rem));
+}
+
+/* キーボード操作でフォーカスした項目が展開中のパネルに隠れにくくする。 */
+html:has(.book-selection-panel[data-expanded="true"]) {
+    scroll-padding-bottom: min(
+        80dvh,
+        calc(var(--book-selection-bottom) + 13rem + min(16rem, 25dvh))
+    );
+}
+
+/* 本文が短い場合も、パネルを画面下部へ配置する。 */
+main:has(> .book-search-screen) {
+    display: flex;
+    flex-direction: column;
+}
+
+/* stickyで実寸を本文に残し、結果末尾までスクロールできるようにする。 */
+.book-selection-panel {
+    position: sticky;
+    bottom: var(--book-selection-bottom);
+    z-index: 20;
+}
+
+.book-selection-list {
+    max-height: min(16rem, 25dvh);
+}

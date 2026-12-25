@@ -77,7 +77,7 @@
 | `Decisions/018_メールアドレス変更の採用時期.md`               | [adr/0018-email-change-timing.md](adr/0018-email-change-timing.md)                                                     |
 | `Decisions/019_UI・アニメーションライブラリの選定.md`         | [adr/0019-ui-and-animation-libraries.md](adr/0019-ui-and-animation-libraries.md)                                       |
 
-移行後の追加ADR：[020 画面ルーティングとUI状態管理](adr/0020-routing-and-ui-state.md)・[021 ブロックによる既存データの表示制限](adr/0021-block-visibility.md)・[022 書籍検索・詳細GETのオンボーディング進捗確認廃止](adr/0022-book-get-onboarding.md)・[023 書籍GETの本人単位レート制限](adr/0023-book-api-rate-limits.md)・[024 読了本一括登録の書籍検証と利用枠](adr/0024-book-registration-proof.md)。
+移行後の追加ADR：[020 画面ルーティングとUI状態管理](adr/0020-routing-and-ui-state.md)・[021 ブロックによる既存データの表示制限](adr/0021-block-visibility.md)・[022 書籍検索・詳細GETのオンボーディング進捗確認廃止](adr/0022-book-get-onboarding.md)・[023 書籍GETの本人単位レート制限](adr/0023-book-api-rate-limits.md)・[024 読了本一括登録の書籍検証と利用枠](adr/0024-book-registration-proof.md)・[025 本棚の読書記録取得・並び順と書誌取得](adr/0025-library-reading-records.md)。
 
 ## 図解
 

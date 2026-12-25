@@ -54,6 +54,7 @@ describe("ReadingRecordのDB制約", () => {
             .returning();
 
         expect(record.status).toBe("want_to_read");
+        expect(record.createdAt).toBeInstanceOf(Date);
         expect(record.finishedAt).toBeNull();
         expect(record.sourceLetterId).toBeNull();
     });
@@ -376,5 +377,49 @@ describe("ReadingRecordのDB制約", () => {
         expect(new Set(records.map((record) => record.userId))).toEqual(
             new Set([firstUserId, secondUserId]),
         );
+    });
+
+    it("読了状態に変更しても登録日時を維持する", async () => {
+        const userId = `issue16-${randomUUID()}`;
+        createdUserIds.push(userId);
+
+        await db.insert(user).values({
+            id: userId,
+            name: "テストユーザー",
+            email: `${userId}@example.invalid`,
+        });
+
+        const [book] = await db
+            .insert(books)
+            .values({
+                googleVolumeId: `issue16-${randomUUID()}`,
+            })
+            .returning();
+
+        createdBookIds.push(book.id);
+
+        const createdAt = new Date("2026-01-01T00:00:00.000Z");
+        const finishedAt = new Date("2026-01-02T00:00:00.000Z");
+
+        const [record] = await db
+            .insert(readingRecords)
+            .values({
+                userId,
+                bookId: book.id,
+                status: "want_to_read",
+                createdAt,
+            })
+            .returning();
+
+        const [updatedRecord] = await db
+            .update(readingRecords)
+            .set({ status: "finished", finishedAt })
+            .where(eq(readingRecords.id, record.id))
+            .returning();
+
+        expect(updatedRecord.status).toBe("finished");
+        expect(updatedRecord.finishedAt?.getTime()).toBe(finishedAt.getTime());
+        expect(updatedRecord.createdAt.getTime()).toBe(createdAt.getTime());
+        expect(updatedRecord.createdAt.getTime()).toBe(record.createdAt.getTime());
     });
 });

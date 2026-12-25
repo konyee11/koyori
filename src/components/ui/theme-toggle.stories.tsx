@@ -2,6 +2,7 @@ import { mocked } from "storybook/test";
 import preview from "../../../.storybook/preview";
 import { Header } from "@/components/layouts/header";
 import { MotionPreferenceProvider } from "@/components/providers/motion-preference-provider";
+import { NavigationGuardProvider } from "@/components/providers/navigation-guard-provider";
 import { ThemeProvider } from "@/components/providers/theme-provider";
 import { NotificationPanel } from "@/features/notifications/components/notification-panel";
 import { authClient } from "@/lib/auth-client";
@@ -17,9 +18,11 @@ const meta = preview.meta({
         (Story) => (
             <ThemeProvider>
                 <MotionPreferenceProvider>
-                    <div className="min-h-dvh bg-background text-foreground">
-                        <Story />
-                    </div>
+                    <NavigationGuardProvider>
+                        <div className="min-h-dvh bg-background text-foreground">
+                            <Story />
+                        </div>
+                    </NavigationGuardProvider>
                 </MotionPreferenceProvider>
             </ThemeProvider>
         ),

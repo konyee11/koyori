@@ -7,6 +7,7 @@ import { useMotionPreference } from "@/components/providers/motion-preference-pr
 import { EncounterButton, type EncounterState } from "./encounter-button";
 
 import "./floating-navigation.css";
+import { useConfirmNavigation } from "@/components/providers/navigation-guard-provider.tsx";
 
 const entries = [
     { href: "/letters", label: "手紙", icon: "letter" },
@@ -15,6 +16,8 @@ const entries = [
 ] as const;
 
 export function FloatingNavigation({ state }: { state: EncounterState }) {
+    const confirmNavigation = useConfirmNavigation();
+
     const pathname = usePathname();
     const { effectiveEnabled } = useMotionPreference();
     const current = entries.findIndex(
@@ -34,10 +37,14 @@ export function FloatingNavigation({ state }: { state: EncounterState }) {
                     <Link
                         key={href}
                         href={href}
+                        prefetch={href === "/library" ? false : undefined}
                         className={icon === "encounter" ? "navigation-center" : "navigation-side"}
                         aria-current={exact ? "page" : current === index ? "location" : undefined}
                         onNavigate={(event) => {
-                            if (exact) event.preventDefault();
+                            // 同じ画面への再遷移、または離脱確認が拒否された場合は遷移を中止する
+                            if (exact || !confirmNavigation()) {
+                                event.preventDefault();
+                            }
                         }}
                     >
                         <span className="navigation-label">{label}</span>

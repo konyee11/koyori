@@ -1,11 +1,12 @@
-import type { ComponentProps } from "react";
-import { render, screen } from "@testing-library/react";
+import type { ComponentProps, ReactNode } from "react";
+import { render as renderUI, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { usePathname } from "next/navigation";
 
 import type { EncounterState } from "./encounter-button";
 import { FloatingNavigation } from "./floating-navigation";
+import { NavigationGuardProvider } from "@/components/providers/navigation-guard-provider";
 
 const mocks = vi.hoisted(() => ({ navigate: vi.fn(), motion: vi.fn() }));
 vi.mock("next/navigation", () => ({ usePathname: vi.fn() }));
@@ -36,6 +37,10 @@ beforeEach(() => {
     vi.mocked(usePathname).mockReturnValue("/receive");
     mocks.motion.mockReturnValue({ effectiveEnabled: true });
 });
+
+function render(ui: ReactNode) {
+    return renderUI(ui, { wrapper: NavigationGuardProvider });
+}
 
 const unconnected = { status: "unconnected" } as const;
 

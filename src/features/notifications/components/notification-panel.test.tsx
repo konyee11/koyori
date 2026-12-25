@@ -2,6 +2,7 @@ import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, expect, it, vi } from "vitest";
 import { UserMenu } from "@/components/ui/user-menu";
+import { NavigationGuardProvider } from "@/components/providers/navigation-guard-provider";
 import type { NotificationListProps } from "./notification-list";
 import { NotificationPanel } from "./notification-panel";
 
@@ -104,11 +105,11 @@ it("外側の操作とフォーカスを妨げずユーザーメニューと相�
     const user = userEvent.setup();
     const outside = vi.fn();
     render(
-        <>
+        <NavigationGuardProvider>
             <NotificationPanel />
             <UserMenu name="読者" image={null} />
             <button onClick={outside}>更新</button>
-        </>,
+        </NavigationGuardProvider>,
     );
     const bell = screen.getByRole("button", { name: "通知" });
     const menu = screen.getByRole("button", { name: "ユーザーメニュー" });
