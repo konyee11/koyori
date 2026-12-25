@@ -22,6 +22,7 @@ export function BookCover({ thumbnailUrl, className }: BookCoverProps) {
 
     return (
         <span
+            data-slot="book-cover"
             className={cn(
                 "flex aspect-2/3 w-18 shrink-0 items-center justify-center overflow-hidden rounded-sm bg-muted",
                 className,

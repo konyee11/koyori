@@ -173,10 +173,21 @@ async function logIn(page: Page, account: AuthFixture) {
     await page.getByRole("button", { name: "ログイン", exact: true }).click();
 }
 
+// ストリーミング中の非表示DOMやActivityで保持された本棚のタブを対象にしない。
+// 表示されている本文内の読書状態（段落）だけを、完全一致で特定する。
+function finishedRecordStatus(page: Page) {
+    return page
+        .getByRole("main")
+        .getByRole("paragraph")
+        .filter({ hasText: /^読み終わった$/ });
+}
+
 test("未認証の通常画面アクセスをログイン画面へ戻す", async ({ page }) => {
     await page.goto("/receive");
     await expect(page).toHaveURL("/login");
     await page.goto("/books/search");
+    await expect(page).toHaveURL("/login");
+    await page.goto(`/library/${randomUUID()}`);
     await expect(page).toHaveURL("/login");
     await expect(page.getByRole("heading", { name: "ログイン", exact: true })).toBeVisible();
 });
@@ -216,6 +227,8 @@ test.describe("STEP 1", () => {
         await expect(page).toHaveURL("/onboarding");
         await page.goto("/books/search");
         await expect(page).toHaveURL("/onboarding");
+        await page.goto(`/library/${randomUUID()}`);
+        await expect(page).toHaveURL("/onboarding");
 
         await page.getByRole("button", { name: "後で登録する（スキップ）" }).click();
         await expect(page).toHaveURL("/receive");
@@ -234,9 +247,119 @@ test.describe("STEP 2", () => {
         await expect(page).toHaveURL("/onboarding");
         await page.goto("/books/search");
         await expect(page).toHaveURL("/onboarding");
+        await page.goto(`/library/${randomUUID()}`);
+        await expect(page).toHaveURL("/onboarding");
         await expect(page.getByRole("heading", { name: "初回設定 STEP 2" })).toBeVisible();
         await expect(page.getByRole("button", { name: "後で登録する（スキップ）" })).toHaveCount(0);
     });
+});
+
+test("本人の読書記録詳細だけを表示し、他人所有・不存在・不正IDを同じ404にする", async ({
+    page,
+    account,
+}) => {
+    const db = new Client({ connectionString: readE2eDatabaseUrl() });
+    const otherUserId = `e2e-${randomUUID()}`;
+    const bookId = randomUUID();
+    const ownRecordId = randomUUID();
+    const otherRecordId = randomUUID();
+    let created = false;
+    await db.connect();
+    try {
+        const {
+            rows: [target],
+        } = await db.query<{ database: string; role: string }>(
+            "select current_database() as database, current_user as role",
+        );
+        if (target.database !== "koyori_e2e" || target.role !== "koyori_e2e") {
+            throw new Error("Unexpected E2E connection target");
+        }
+        await db.query("begin");
+        try {
+            const {
+                rows: [owner],
+            } = await db.query<{ id: string }>('select id from "user" where email = $1', [
+                account.email,
+            ]);
+            await db.query(
+                `insert into "user" (id, email, name, email_verified, onboarding_status) values ($1, $2, $3, true, 'completed')`,
+                [otherUserId, `${otherUserId}@example.invalid`, "別のE2Eユーザー"],
+            );
+            await db.query("insert into books (id, google_volume_id) values ($1, $2)", [
+                bookId,
+                `e2e-detail-${randomUUID()}`,
+            ]);
+            // 同じBookでも、読書記録IDと所有者の組が異なる。
+            await db.query(
+                "insert into reading_records (id, user_id, book_id, status, finished_at) values ($1, $2, $3, 'finished', now()), ($4, $5, $3, 'want_to_read', null)",
+                [ownRecordId, owner.id, bookId, otherRecordId, otherUserId],
+            );
+            await db.query("commit");
+            created = true;
+        } catch (error) {
+            await db.query("rollback");
+            throw error;
+        }
+
+        await logIn(page, account);
+        await expect(page).toHaveURL("/receive");
+        const ownResponse = await page.goto(`/library/${ownRecordId}`);
+        expect(ownResponse?.status()).toBe(200);
+        await expect(finishedRecordStatus(page)).toBeVisible();
+
+        await expect(page.getByRole("heading", { name: "書誌情報未取得" })).toBeVisible();
+        await expect(page.getByRole("button", { name: "再取得" })).toBeVisible();
+        // 代替表示に切り替わった後も本人の読書状態が残ることを確認する。
+        await expect(finishedRecordStatus(page)).toBeVisible();
+        const countAfterOwnRecord = await account.bookRequestCount();
+        expect(countAfterOwnRecord).toBe(1);
+
+        const statusCodes = new Set<number>();
+        for (const recordId of [otherRecordId, randomUUID(), "invalid-uuid"]) {
+            const response = await page.goto(`/library/${recordId}`);
+            if (!response) {
+                throw new Error("HTTPレスポンスを取得できませんでした");
+            }
+            // ストリーミングの開始状況によって200または404が返る。
+            expect([200, 404]).toContain(response.status());
+            statusCodes.add(response.status());
+
+            await expect(page.getByRole("heading", { name: "404", exact: true })).toBeVisible();
+
+            // 読書記録が表示されていないことを確認する。
+            await expect(page.getByText("読んでみる", { exact: true })).toHaveCount(0);
+            await expect(page.getByText("読み終わった", { exact: true })).toHaveCount(0);
+
+            // 検索エンジンのインデックス登録を抑止する。
+            await expect(
+                page.locator('meta[name="robots"][content*="noindex"]').first(),
+            ).toBeAttached();
+        }
+        // 3ケースすべてでHTTPステータスが一致することを確認する。
+        expect(statusCodes.size).toBe(1);
+        // 他人所有・不存在・不正IDでは書誌取得も利用枠の消費も行わない。
+        expect(await account.bookRequestCount()).toBe(countAfterOwnRecord);
+    } finally {
+        try {
+            if (created) {
+                // このテストが作成した記録・書籍・他人ユーザーだけを削除する。
+                await db.query("begin");
+                try {
+                    await db.query("delete from reading_records where id = any($1::uuid[])", [
+                        [ownRecordId, otherRecordId],
+                    ]);
+                    await db.query("delete from books where id = $1", [bookId]);
+                    await db.query('delete from "user" where id = $1', [otherUserId]);
+                    await db.query("commit");
+                } catch (error) {
+                    await db.query("rollback");
+                    throw error;
+                }
+            }
+        } finally {
+            await db.end();
+        }
+    }
 });
 
 test("ログイン後の書籍検索で有効な書誌のみを返し、上流制限時も本人の枠を消費する", async ({
@@ -407,6 +530,116 @@ for (const layout of [
             }
             // 検索1枠・モーダル1枠・登録2枠。成功確認のための再取得は発生しない。
             expect(await account.bookRequestCount()).toBe(4);
+
+            if (layout.colorScheme === "light") {
+                // 登録完了パネルから本棚へ進む。
+                await page.getByRole("link", { name: "本棚を見る" }).click();
+                await expect(page).toHaveURL("/library?tab=finished");
+            } else {
+                // 既登録タグから詳細への既存導線も引き続き検証する。
+                await page.getByRole("link", { name: /読み終わった.*紙縒りの朝/ }).click();
+                await expect(page).toHaveURL(`/library/${saved[0].recordId}`);
+                await expect(finishedRecordStatus(page)).toBeVisible();
+                await expect(
+                    page.getByRole("heading", { name: "紙縒りの朝", level: 1 }),
+                ).toBeVisible();
+                expect(await account.bookRequestCount()).toBe(5);
+                await page
+                    .getByRole("navigation", { name: "メインナビゲーション" })
+                    .getByRole("link", { name: "本棚" })
+                    .click();
+                await page.getByRole("link", { name: "読み終わった", exact: true }).click();
+            }
+            const loading = page.getByRole("status", { name: "書誌情報を読み込み中" });
+            await expect(loading).toBeVisible();
+            await expect(loading.locator('[data-slot="skeleton"]')).toHaveCount(2);
+            await expect(page.getByRole("heading", { name: "本棚" })).toBeVisible();
+            for (const [index, title] of ["紙縒りの朝", "紙縒りの夕べ"].entries()) {
+                await expect(
+                    page.getByRole("link", { name: `${title}の読書記録を見る` }),
+                ).toHaveAttribute("href", `/library/${saved[index].recordId}`);
+            }
+            await expect(loading).toHaveCount(0);
+            const shelfQuota = layout.colorScheme === "light" ? 6 : 7;
+            expect(await account.bookRequestCount()).toBe(shelfQuota);
+
+            const sourceFilter = page.getByRole("button", { name: "手紙からの出会い" });
+            await expect(sourceFilter).toHaveAttribute("aria-pressed", "false");
+            await sourceFilter.click();
+            await expect(page).toHaveURL("/library?tab=finished&source=letter&page=1");
+            await expect(sourceFilter).toHaveAttribute("aria-pressed", "true");
+            await expect(page.getByText("手紙からの出会いに該当する本がありません")).toBeVisible();
+            expect(await account.bookRequestCount()).toBe(shelfQuota);
+
+            await page.getByRole("link", { name: "読んでみる", exact: true }).click();
+            await expect(page.getByText("読んでみたい本はまだありません")).toBeVisible();
+            await expect(sourceFilter).toHaveAttribute("aria-pressed", "true");
+            await sourceFilter.click();
+            await expect(page).toHaveURL("/library?tab=want-to-read&source=all&page=1");
+            await expect(sourceFilter).toHaveAttribute("aria-pressed", "false");
+            expect(await account.bookRequestCount()).toBe(shelfQuota);
+
+            await page.goto("/library?tab=finished");
+            await page.getByRole("link", { name: "紙縒りの朝の読書記録を見る" }).click();
+            await expect(page).toHaveURL(`/library/${saved[0].recordId}`);
+            await expect(finishedRecordStatus(page)).toBeVisible();
+            await expect(loading).toBeVisible();
+            await expect(page.getByRole("heading", { name: "紙縒りの朝", level: 1 })).toBeVisible();
+            await expect(
+                page
+                    .getByRole("main")
+                    .getByRole("paragraph")
+                    .filter({ hasText: /^隔離E2E用の書誌詳細$/ }),
+            ).toBeVisible();
+            await expect(loading).toHaveCount(0);
+            await expect(finishedRecordStatus(page)).toBeVisible();
+
+            // 実際のレイアウトを計測し、PC・一般的なスマートフォン幅の横並びを確認する。
+            const cover = page
+                .getByRole("main")
+                .locator('[data-slot="book-cover"]')
+                .filter({ visible: true });
+            const title = page.getByRole("heading", { name: "紙縒りの朝", level: 1 });
+            await expect
+                .poll(async () => {
+                    const [coverBox, titleBox] = await Promise.all([
+                        cover.boundingBox(),
+                        title.boundingBox(),
+                    ]);
+                    return (
+                        coverBox !== null &&
+                        titleBox !== null &&
+                        titleBox.x >= coverBox.x + coverBox.width &&
+                        Math.abs(titleBox.y - coverBox.y) <= 2
+                    );
+                })
+                .toBe(true);
+
+            if (layout.colorScheme === "dark") {
+                // 横並びに必要な幅が確保できない環境では、縦並びに戻す。
+                await page.setViewportSize({ width: 320, height: 844 });
+                await expect
+                    .poll(async () => {
+                        const [coverBox, titleBox] = await Promise.all([
+                            cover.boundingBox(),
+                            title.boundingBox(),
+                        ]);
+                        return (
+                            coverBox !== null &&
+                            titleBox !== null &&
+                            titleBox.y >= coverBox.y + coverBox.height
+                        );
+                    })
+                    .toBe(true);
+                await page.setViewportSize(layout.viewport);
+            }
+
+            // 本棚2冊と詳細1冊の取得枠を追加で消費する。
+            expect(await account.bookRequestCount()).toBe(shelfQuota + 3);
+            await page.getByRole("link", { name: "本棚に戻る" }).click();
+            // Chromiumでは直前の本棚のURLへ戻り、既定条件への新規遷移と区別する。
+            await expect(page).toHaveURL("/library?tab=finished");
+            await expect(page.getByRole("heading", { name: "本棚" })).toBeVisible();
         },
     );
 }

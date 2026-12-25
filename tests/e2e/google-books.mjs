@@ -19,6 +19,10 @@ globalThis.fetch = async (input, init) => {
     const bulkDetail = /^\/books\/v1\/volumes\/(e2e_bulk_([ab])_[0-9a-f-]{36})$/.exec(url.pathname);
     if (bulkDetail) {
         const [, id, book] = bulkDetail;
+        // 書誌取得の待ち時間を作り、本棚のストリーミング表示を検証できるようにする。
+        if (book === "a") {
+            await new Promise((resolve) => setTimeout(resolve, 1500));
+        }
         return Response.json({
             id,
             volumeInfo: {
@@ -26,6 +30,11 @@ globalThis.fetch = async (input, init) => {
                 description: "隔離E2E用の書誌詳細",
             },
         });
+    }
+
+    // 本人記録は存在しても書誌が上流に存在しないケース。
+    if (/^\/books\/v1\/volumes\/e2e-detail-[0-9a-f-]{36}$/.test(url.pathname)) {
+        return new Response(null, { status: 404 });
     }
 
     if (

@@ -62,6 +62,7 @@ export function BookSearchResultItem({
                 {item.readingRecordId !== null && (
                     <GuardedLink
                         href={`/library/${item.readingRecordId}`}
+                        prefetch={false}
                         aria-label={`${item.readingStatus === "finished" ? "読み終わった" : "読んでみる"}（登録済み）：${item.title}の読書記録を見る`}
                         className="inline-flex min-h-6 w-fit max-w-full items-center gap-1 rounded-sm text-(length:--text-caption) text-primary outline-hidden underline-offset-2 hover:underline focus-visible:underline focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
                     >

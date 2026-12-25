@@ -46,6 +46,7 @@ export function BookRegistrationSuccessPanel({
             </div>
             <GuardedLink
                 href="/library?tab=finished"
+                prefetch={false}
                 className={buttonVariants({ variant: "default", className: "w-full" })}
             >
                 本棚を見る

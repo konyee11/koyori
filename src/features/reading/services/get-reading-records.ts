@@ -1,13 +1,10 @@
-import type {
-    GetReadingRecordsInput,
-    GetReadingRecordsResult,
-    ReadingRecordListItem,
-} from "@/features/reading/types.ts";
+import type { GetReadingRecordsInput, GetReadingRecordsResult } from "@/features/reading/types.ts";
 import { db } from "@/db/client.ts";
 import { books, readingRecords } from "@/db/schema.ts";
 import { and, desc, eq, isNotNull } from "drizzle-orm";
+import { toReadingRecordSummary } from "@/features/reading/normalizers.ts";
 
-const PAGE_SIZE = 12;
+import { LIBRARY_PAGE_SIZE as PAGE_SIZE } from "../library-params";
 
 /**
  * 本人の本棚から、指定した読書状態・推薦元条件の1ページ分を取得する。
@@ -52,22 +49,7 @@ export async function getReadingRecords(
         .limit(PAGE_SIZE + 1)
         .offset(offset);
 
-    const items = results.slice(0, PAGE_SIZE).map<ReadingRecordListItem>((result) => {
-        const { recordId, googleVolumeId, sourceLetterId, status, finishedAt } = result;
-
-        // DB上はtext型のため、期待する状態へ絞り込んで型安全に返す。
-        if (status !== "want_to_read" && status !== "finished") {
-            throw new Error("Unexpected reading record status");
-        }
-        return {
-            recordId,
-            googleVolumeId,
-            status,
-            finishedAt,
-            // 非公開の推薦元IDは返さず、封筒マークに必要な有無だけを公開する。
-            hasSourceLetter: sourceLetterId !== null,
-        };
-    });
+    const items = results.slice(0, PAGE_SIZE).map(toReadingRecordSummary);
 
     const hasNextPage = results.length > PAGE_SIZE;
 

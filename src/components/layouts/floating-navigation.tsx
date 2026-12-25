@@ -37,6 +37,7 @@ export function FloatingNavigation({ state }: { state: EncounterState }) {
                     <Link
                         key={href}
                         href={href}
+                        prefetch={href === "/library" ? false : undefined}
                         className={icon === "encounter" ? "navigation-center" : "navigation-side"}
                         aria-current={exact ? "page" : current === index ? "location" : undefined}
                         onNavigate={(event) => {

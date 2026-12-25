@@ -1,4 +1,6 @@
-export type ReadingRecordListItem = {
+import type { BookDetail } from "@/features/books/types.ts";
+
+export type ReadingRecordSummary = {
     recordId: string;
     googleVolumeId: string;
     status: "want_to_read" | "finished";
@@ -14,7 +16,16 @@ export type GetReadingRecordsInput = {
 };
 
 export type GetReadingRecordsResult = {
-    items: ReadingRecordListItem[];
+    items: ReadingRecordSummary[];
     hasNextPage: boolean;
     hasRecordsInTab: boolean;
+};
+
+export type GetReadingRecordDetailInput = {
+    userId: string;
+    recordId: string;
+};
+
+export type LibraryItem = ReadingRecordSummary & {
+    book: BookDetail | null;
 };
