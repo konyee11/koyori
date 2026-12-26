@@ -10,6 +10,8 @@ type AuthFixture = {
     password: string;
     bookRequestCount: () => Promise<number>;
     hasSession: () => Promise<boolean>;
+    readOnboardingStatus: () => Promise<OnboardingStatus>;
+    expireSessions: () => Promise<number | null>;
 };
 
 type SavedBook = {
@@ -27,6 +29,42 @@ type RegistrationFixture = {
     readSavedBooks: () => Promise<SavedBook[]>;
 };
 
+// 本処理と後片付けの失敗を両方保持し、途中で失敗しても残りの後片付けを実行する。
+async function runWithCleanup(
+    run: () => Promise<void>,
+    ...cleanup: Array<() => Promise<void>>
+): Promise<void> {
+    const errors: unknown[] = [];
+    for (const step of [run, ...cleanup]) {
+        try {
+            await step();
+        } catch (error) {
+            errors.push(error);
+        }
+    }
+
+    if (errors.length === 1) throw errors[0];
+    if (errors.length > 1) {
+        throw new AggregateError(errors, "E2Eの本処理または後片付けで複数のエラーが発生しました");
+    }
+}
+
+// 同じ接続でトランザクションを完結させ、ROLLBACK自体の失敗も元の例外とともに通知する。
+async function runInTransaction(db: Client, run: () => Promise<void>): Promise<void> {
+    await db.query("begin");
+    try {
+        await run();
+        await db.query("commit");
+    } catch (error) {
+        try {
+            await db.query("rollback");
+        } catch (rollbackError) {
+            throw new AggregateError([error, rollbackError], "E2EのROLLBACKに失敗しました");
+        }
+        throw error;
+    }
+}
+
 const test = base.extend<{ onboardingStatus: OnboardingStatus; account: AuthFixture }>({
     onboardingStatus: ["completed", { option: true }],
     account: async ({ onboardingStatus, page }, runFixture) => {
@@ -38,62 +76,76 @@ const test = base.extend<{ onboardingStatus: OnboardingStatus; account: AuthFixt
         let ownsFixture = false;
 
         await db.connect();
-        try {
-            const {
-                rows: [target],
-            } = await db.query<{ database: string; role: string }>(
-                "select current_database() as database, current_user as role",
-            );
-            if (target.database !== "koyori_e2e" || target.role !== "koyori_e2e") {
-                throw new Error("Unexpected E2E connection target");
-            }
-            const existingBucket = await db.query(
-                "select 1 from rate_limit where split_part(key, '|', 1) = $1",
-                [ip],
-            );
-            if (existingBucket.rowCount) throw new Error("E2E rate-limit fixture already exists");
-            ownsFixture = true;
-
-            const passwordHash = await hashPassword(password);
-            await db.query("begin");
-            try {
-                await db.query(
-                    'insert into "user" (id, email, name, email_verified, onboarding_status) values ($1, $2, $3, true, $4)',
-                    [userId, email, "E2Eユーザー", onboardingStatus],
+        await runWithCleanup(
+            async () => {
+                const {
+                    rows: [target],
+                } = await db.query<{ database: string; role: string }>(
+                    "select current_database() as database, current_user as role",
                 );
-                await db.query(
-                    "insert into account (id, account_id, user_id, provider_id, password, updated_at) values ($1, $2, $2, 'credential', $3, now())",
-                    [randomUUID(), userId, passwordHash],
+                if (target.database !== "koyori_e2e" || target.role !== "koyori_e2e") {
+                    throw new Error("Unexpected E2E connection target");
+                }
+                const existingBucket = await db.query(
+                    "select 1 from rate_limit where split_part(key, '|', 1) = $1",
+                    [ip],
                 );
-                await db.query("commit");
-            } catch (error) {
-                await db.query("rollback");
-                throw error;
-            }
+                if (existingBucket.rowCount)
+                    throw new Error("E2E rate-limit fixture already exists");
+                ownsFixture = true;
 
-            await page.setExtraHTTPHeaders({ "x-forwarded-for": ip });
-            await runFixture({
-                email,
-                password,
-                bookRequestCount: async () => {
-                    const { rows } = await db.query<{ request_count: number }>(
-                        "select request_count from book_api_rate_limits where user_id = $1",
-                        [userId],
+                const passwordHash = await hashPassword(password);
+                await runInTransaction(db, async () => {
+                    await db.query(
+                        'insert into "user" (id, email, name, email_verified, onboarding_status) values ($1, $2, $3, true, $4)',
+                        [userId, email, "E2Eユーザー", onboardingStatus],
                     );
-                    return rows[0]?.request_count ?? 0;
-                },
-                hasSession: async () => {
-                    const {
-                        rows: [result],
-                    } = await db.query<{ present: boolean }>(
-                        "select exists (select 1 from session where user_id = $1) as present",
-                        [userId],
+                    await db.query(
+                        "insert into account (id, account_id, user_id, provider_id, password, updated_at) values ($1, $2, $2, 'credential', $3, now())",
+                        [randomUUID(), userId, passwordHash],
                     );
-                    return result.present;
-                },
-            });
-        } finally {
-            try {
+                });
+
+                await page.setExtraHTTPHeaders({ "x-forwarded-for": ip });
+                await runFixture({
+                    email,
+                    password,
+                    bookRequestCount: async () => {
+                        const { rows } = await db.query<{ request_count: number }>(
+                            "select request_count from book_api_rate_limits where user_id = $1",
+                            [userId],
+                        );
+                        return rows[0]?.request_count ?? 0;
+                    },
+                    hasSession: async () => {
+                        const {
+                            rows: [result],
+                        } = await db.query<{ present: boolean }>(
+                            "select exists (select 1 from session where user_id = $1) as present",
+                            [userId],
+                        );
+                        return result.present;
+                    },
+                    readOnboardingStatus: async () => {
+                        const {
+                            rows: [result],
+                        } = await db.query<{ onboarding_status: OnboardingStatus }>(
+                            'select onboarding_status from "user" where id = $1',
+                            [userId],
+                        );
+                        return result.onboarding_status;
+                    },
+                    expireSessions: async () => {
+                        // ブラウザにCookieを残したまま、テスト本人のセッションをDB側で失効させる。
+                        const { rowCount } = await db.query(
+                            "update session set expires_at = now() - interval '1 second' where user_id = $1",
+                            [userId],
+                        );
+                        return rowCount;
+                    },
+                });
+            },
+            async () => {
                 if (ownsFixture) {
                     // AccountとSessionはUserの外部キーで連鎖削除される。
                     await db.query('delete from "user" where id = $1', [userId]);
@@ -101,10 +153,9 @@ const test = base.extend<{ onboardingStatus: OnboardingStatus; account: AuthFixt
                         ip,
                     ]);
                 }
-            } finally {
-                await db.end();
-            }
-        }
+            },
+            () => db.end(),
+        );
     },
 });
 
@@ -114,13 +165,14 @@ const registrationTest = test.extend<{ registration: RegistrationFixture }>({
         const fixtureId = randomUUID();
         const volumeIds = [`e2e_bulk_a_${fixtureId}`, `e2e_bulk_b_${fixtureId}`];
         await db.connect();
-        try {
-            await runFixture({
-                query: `一括登録 ${fixtureId}`,
-                volumeIds,
-                readSavedBooks: async () => {
-                    const { rows } = await db.query<SavedBook>(
-                        `select b.google_volume_id as "volumeId", r.id as "recordId", r.status,
+        await runWithCleanup(
+            async () => {
+                await runFixture({
+                    query: `一括登録 ${fixtureId}`,
+                    volumeIds,
+                    readSavedBooks: async () => {
+                        const { rows } = await db.query<SavedBook>(
+                            `select b.google_volume_id as "volumeId", r.id as "recordId", r.status,
                                 r.finished_at is not null as "hasFinishedAt",
                                 r.source_letter_id as "sourceLetterId",
                                 u.onboarding_status as "onboardingStatus"
@@ -129,16 +181,15 @@ const registrationTest = test.extend<{ registration: RegistrationFixture }>({
                            join "user" u on r.user_id = u.id
                           where u.email = $1
                           order by b.google_volume_id`,
-                        [account.email],
-                    );
-                    return rows;
-                },
-            });
-        } finally {
-            try {
+                            [account.email],
+                        );
+                        return rows;
+                    },
+                });
+            },
+            async () => {
                 // このテスト固有のVolume IDだけを後処理する。Userと認証行はaccountが片付ける。
-                await db.query("begin");
-                try {
+                await runInTransaction(db, async () => {
                     await db.query(
                         `delete from reading_records
                           using books, "user"
@@ -150,15 +201,10 @@ const registrationTest = test.extend<{ registration: RegistrationFixture }>({
                     await db.query("delete from books where google_volume_id = any($1)", [
                         volumeIds,
                     ]);
-                    await db.query("commit");
-                } catch (error) {
-                    await db.query("rollback");
-                    throw error;
-                }
-            } finally {
-                await db.end();
-            }
-        }
+                });
+            },
+            () => db.end(),
+        );
     },
 });
 
@@ -171,6 +217,18 @@ async function logIn(page: Page, account: AuthFixture) {
         throw new Error("ログイン画面のパスワード欄に入力できませんでした");
     });
     await page.getByRole("button", { name: "ログイン", exact: true }).click();
+}
+
+async function selectMorningBook(page: Page, query: string) {
+    const search = page.getByRole("textbox", { name: "書籍の検索語" });
+    await search.fill(query);
+    await search.press("Enter");
+
+    const morning = page
+        .getByRole("list", { name: "検索結果" })
+        .getByRole("button", { name: "紙縒りの朝" });
+    await morning.click();
+    await expect(morning).toHaveAttribute("aria-pressed", "true");
 }
 
 // ストリーミング中の非表示DOMやActivityで保持された本棚のタブを対象にしない。
@@ -216,23 +274,123 @@ test("ログアウト後はセッションが削除され保護画面を開け�
 test.describe("STEP 1", () => {
     test.use({ onboardingStatus: "step1" });
 
-    test("未完了の通常画面アクセスをSTEP 1へ戻しスキップ後は通常画面を開ける", async ({
+    registrationTest(
+        "未完了の通常画面アクセスをSTEP 1へ戻し、再読込では選択を破棄し、スキップで通常画面へ進む",
+        async ({ page, account, registration }) => {
+            await logIn(page, account);
+            await expect(page).toHaveURL("/onboarding");
+            await expect(page.getByRole("heading", { name: "初回設定 STEP 1" })).toBeVisible();
+            await page.goto("/receive");
+            await expect(page).toHaveURL("/onboarding");
+            await page.goto("/books/search");
+            await expect(page).toHaveURL("/onboarding");
+            await page.goto(`/library/${randomUUID()}`);
+            await expect(page).toHaveURL("/onboarding");
+
+            await selectMorningBook(page, registration.query);
+            expect(await account.readOnboardingStatus()).toBe("step1");
+            expect(await registration.readSavedBooks()).toEqual([]);
+
+            await page.reload();
+            await expect(page.getByRole("heading", { name: "初回設定 STEP 1" })).toBeVisible();
+            await expect(
+                page.getByRole("button", { name: "0冊をまとめて登録する" }),
+            ).toBeDisabled();
+            await expect(page.getByRole("textbox", { name: "書籍の検索語" })).toHaveValue("");
+
+            await selectMorningBook(page, registration.query);
+            await page.getByRole("button", { name: "後で登録する（スキップ）" }).click();
+            await expect(page).toHaveURL("/receive");
+            await expect(page.getByRole("heading", { name: "手紙を受け取る" })).toBeVisible();
+            expect(await account.readOnboardingStatus()).toBe("completed");
+            expect(await registration.readSavedBooks()).toEqual([]);
+
+            await page.goto("/onboarding");
+            await expect(page).toHaveURL("/receive");
+            await expect(page.getByRole("heading", { name: "手紙を受け取る" })).toBeVisible();
+        },
+    );
+
+    registrationTest(
+        "STEP 1で読了本を登録するとSTEP 2へ進む",
+        async ({ page, account, registration }) => {
+            await logIn(page, account);
+            await expect(page).toHaveURL("/onboarding");
+            await expect(page.getByRole("heading", { name: "初回設定 STEP 1" })).toBeVisible();
+
+            // 登録前のSTEP 1を履歴に残し、ブラウザの「戻る」でも最新進捗になることを確認する。
+            const previousVisit = "/onboarding?visit=previous";
+            await page.goto(previousVisit);
+            await expect(page.getByRole("heading", { name: "初回設定 STEP 1" })).toBeVisible();
+            await page.goto("/onboarding");
+            await selectMorningBook(page, registration.query);
+
+            await page
+                .getByRole("button", {
+                    name: "1冊をまとめて登録する",
+                })
+                .click();
+
+            await expect(page).toHaveURL("/onboarding");
+            await expect(page.getByRole("heading", { name: "初回設定 STEP 2" })).toBeVisible();
+
+            const saved = await registration.readSavedBooks();
+            expect(saved).toHaveLength(1);
+            expect(saved[0].volumeId).toBe(registration.volumeIds[0]);
+            expect(saved[0].status).toBe("finished");
+            expect(saved[0].hasFinishedAt).toBe(true);
+            expect(saved[0].sourceLetterId).toBeNull();
+            expect(saved[0].onboardingStatus).toBe("step2");
+
+            await page.reload();
+            await expect(page).toHaveURL("/onboarding");
+            await expect(page.getByRole("heading", { name: "初回設定 STEP 2" })).toBeVisible();
+            await page.goBack();
+            await expect(page).toHaveURL(previousVisit);
+            await expect(page.getByRole("heading", { name: "初回設定 STEP 2" })).toBeVisible();
+            await expect(page.getByRole("heading", { name: "初回設定 STEP 1" })).toHaveCount(0);
+        },
+    );
+
+    registrationTest(
+        "別タブでスキップした後に古いSTEP 1から登録しても、読書記録を作らず通常画面へ進む",
+        async ({ page, account, registration }) => {
+            await logIn(page, account);
+            await expect(page).toHaveURL("/onboarding");
+            await selectMorningBook(page, registration.query);
+
+            // 同じBrowserContextを使い、ログインセッションを共有する実際の別タブから進捗を更新する。
+            const otherTab = await page.context().newPage();
+            await otherTab.goto("/onboarding");
+            await otherTab.getByRole("button", { name: "後で登録する（スキップ）" }).click();
+            await expect(otherTab).toHaveURL("/receive");
+            await otherTab.close();
+
+            await expect(page.getByRole("heading", { name: "初回設定 STEP 1" })).toBeVisible();
+            await page.getByRole("button", { name: "1冊をまとめて登録する" }).click();
+            await expect(page).toHaveURL("/receive");
+            await expect(page.getByRole("heading", { name: "手紙を受け取る" })).toBeVisible();
+            expect(await account.readOnboardingStatus()).toBe("completed");
+            expect(await registration.readSavedBooks()).toEqual([]);
+        },
+    );
+
+    test("STEP 1の表示中にセッションが失効すると、スキップを拒否してログインへ戻す", async ({
         page,
         account,
     }) => {
         await logIn(page, account);
-        await expect(page).toHaveURL("/onboarding");
         await expect(page.getByRole("heading", { name: "初回設定 STEP 1" })).toBeVisible();
-        await page.goto("/receive");
-        await expect(page).toHaveURL("/onboarding");
-        await page.goto("/books/search");
-        await expect(page).toHaveURL("/onboarding");
-        await page.goto(`/library/${randomUUID()}`);
-        await expect(page).toHaveURL("/onboarding");
+        expect(await account.expireSessions()).toBe(1);
 
         await page.getByRole("button", { name: "後で登録する（スキップ）" }).click();
-        await expect(page).toHaveURL("/receive");
-        await expect(page.getByRole("heading", { name: "手紙を受け取る" })).toBeVisible();
+        await expect(page).toHaveURL("/login");
+        await expect(page.getByRole("heading", { name: "ログイン", exact: true })).toBeVisible();
+        expect(await account.readOnboardingStatus()).toBe("step1");
+
+        await logIn(page, account);
+        await expect(page).toHaveURL("/onboarding");
+        await expect(page.getByRole("heading", { name: "初回設定 STEP 1" })).toBeVisible();
     });
 });
 
@@ -265,101 +423,91 @@ test("本人の読書記録詳細だけを表示し、他人所有・不存在�
     const otherRecordId = randomUUID();
     let created = false;
     await db.connect();
-    try {
-        const {
-            rows: [target],
-        } = await db.query<{ database: string; role: string }>(
-            "select current_database() as database, current_user as role",
-        );
-        if (target.database !== "koyori_e2e" || target.role !== "koyori_e2e") {
-            throw new Error("Unexpected E2E connection target");
-        }
-        await db.query("begin");
-        try {
+    await runWithCleanup(
+        async () => {
             const {
-                rows: [owner],
-            } = await db.query<{ id: string }>('select id from "user" where email = $1', [
-                account.email,
-            ]);
-            await db.query(
-                `insert into "user" (id, email, name, email_verified, onboarding_status) values ($1, $2, $3, true, 'completed')`,
-                [otherUserId, `${otherUserId}@example.invalid`, "別のE2Eユーザー"],
+                rows: [target],
+            } = await db.query<{ database: string; role: string }>(
+                "select current_database() as database, current_user as role",
             );
-            await db.query("insert into books (id, google_volume_id) values ($1, $2)", [
-                bookId,
-                `e2e-detail-${randomUUID()}`,
-            ]);
-            // 同じBookでも、読書記録IDと所有者の組が異なる。
-            await db.query(
-                "insert into reading_records (id, user_id, book_id, status, finished_at) values ($1, $2, $3, 'finished', now()), ($4, $5, $3, 'want_to_read', null)",
-                [ownRecordId, owner.id, bookId, otherRecordId, otherUserId],
-            );
-            await db.query("commit");
-            created = true;
-        } catch (error) {
-            await db.query("rollback");
-            throw error;
-        }
-
-        await logIn(page, account);
-        await expect(page).toHaveURL("/receive");
-        const ownResponse = await page.goto(`/library/${ownRecordId}`);
-        expect(ownResponse?.status()).toBe(200);
-        await expect(finishedRecordStatus(page)).toBeVisible();
-
-        await expect(page.getByRole("heading", { name: "書誌情報未取得" })).toBeVisible();
-        await expect(page.getByRole("button", { name: "再取得" })).toBeVisible();
-        // 代替表示に切り替わった後も本人の読書状態が残ることを確認する。
-        await expect(finishedRecordStatus(page)).toBeVisible();
-        const countAfterOwnRecord = await account.bookRequestCount();
-        expect(countAfterOwnRecord).toBe(1);
-
-        const statusCodes = new Set<number>();
-        for (const recordId of [otherRecordId, randomUUID(), "invalid-uuid"]) {
-            const response = await page.goto(`/library/${recordId}`);
-            if (!response) {
-                throw new Error("HTTPレスポンスを取得できませんでした");
+            if (target.database !== "koyori_e2e" || target.role !== "koyori_e2e") {
+                throw new Error("Unexpected E2E connection target");
             }
-            // ストリーミングの開始状況によって200または404が返る。
-            expect([200, 404]).toContain(response.status());
-            statusCodes.add(response.status());
+            await runInTransaction(db, async () => {
+                const {
+                    rows: [owner],
+                } = await db.query<{ id: string }>('select id from "user" where email = $1', [
+                    account.email,
+                ]);
+                await db.query(
+                    `insert into "user" (id, email, name, email_verified, onboarding_status) values ($1, $2, $3, true, 'completed')`,
+                    [otherUserId, `${otherUserId}@example.invalid`, "別のE2Eユーザー"],
+                );
+                await db.query("insert into books (id, google_volume_id) values ($1, $2)", [
+                    bookId,
+                    `e2e-detail-${randomUUID()}`,
+                ]);
+                // 同じBookでも、読書記録IDと所有者の組が異なる。
+                await db.query(
+                    "insert into reading_records (id, user_id, book_id, status, finished_at) values ($1, $2, $3, 'finished', now()), ($4, $5, $3, 'want_to_read', null)",
+                    [ownRecordId, owner.id, bookId, otherRecordId, otherUserId],
+                );
+            });
+            created = true;
 
-            await expect(page.getByRole("heading", { name: "404", exact: true })).toBeVisible();
+            await logIn(page, account);
+            await expect(page).toHaveURL("/receive");
+            const ownResponse = await page.goto(`/library/${ownRecordId}`);
+            expect(ownResponse?.status()).toBe(200);
+            await expect(finishedRecordStatus(page)).toBeVisible();
 
-            // 読書記録が表示されていないことを確認する。
-            await expect(page.getByText("読んでみる", { exact: true })).toHaveCount(0);
-            await expect(page.getByText("読み終わった", { exact: true })).toHaveCount(0);
+            await expect(page.getByRole("heading", { name: "書誌情報未取得" })).toBeVisible();
+            await expect(page.getByRole("button", { name: "再取得" })).toBeVisible();
+            // 代替表示に切り替わった後も本人の読書状態が残ることを確認する。
+            await expect(finishedRecordStatus(page)).toBeVisible();
+            const countAfterOwnRecord = await account.bookRequestCount();
+            expect(countAfterOwnRecord).toBe(1);
 
-            // 検索エンジンのインデックス登録を抑止する。
-            await expect(
-                page.locator('meta[name="robots"][content*="noindex"]').first(),
-            ).toBeAttached();
-        }
-        // 3ケースすべてでHTTPステータスが一致することを確認する。
-        expect(statusCodes.size).toBe(1);
-        // 他人所有・不存在・不正IDでは書誌取得も利用枠の消費も行わない。
-        expect(await account.bookRequestCount()).toBe(countAfterOwnRecord);
-    } finally {
-        try {
+            const statusCodes = new Set<number>();
+            for (const recordId of [otherRecordId, randomUUID(), "invalid-uuid"]) {
+                const response = await page.goto(`/library/${recordId}`);
+                if (!response) {
+                    throw new Error("HTTPレスポンスを取得できませんでした");
+                }
+                // ストリーミングの開始状況によって200または404が返る。
+                expect([200, 404]).toContain(response.status());
+                statusCodes.add(response.status());
+
+                await expect(page.getByRole("heading", { name: "404", exact: true })).toBeVisible();
+
+                // 読書記録が表示されていないことを確認する。
+                await expect(page.getByText("読んでみる", { exact: true })).toHaveCount(0);
+                await expect(page.getByText("読み終わった", { exact: true })).toHaveCount(0);
+
+                // 検索エンジンのインデックス登録を抑止する。
+                await expect(
+                    page.locator('meta[name="robots"][content*="noindex"]').first(),
+                ).toBeAttached();
+            }
+            // 3ケースすべてでHTTPステータスが一致することを確認する。
+            expect(statusCodes.size).toBe(1);
+            // 他人所有・不存在・不正IDでは書誌取得も利用枠の消費も行わない。
+            expect(await account.bookRequestCount()).toBe(countAfterOwnRecord);
+        },
+        async () => {
             if (created) {
                 // このテストが作成した記録・書籍・他人ユーザーだけを削除する。
-                await db.query("begin");
-                try {
+                await runInTransaction(db, async () => {
                     await db.query("delete from reading_records where id = any($1::uuid[])", [
                         [ownRecordId, otherRecordId],
                     ]);
                     await db.query("delete from books where id = $1", [bookId]);
                     await db.query('delete from "user" where id = $1', [otherUserId]);
-                    await db.query("commit");
-                } catch (error) {
-                    await db.query("rollback");
-                    throw error;
-                }
+                });
             }
-        } finally {
-            await db.end();
-        }
-    }
+        },
+        () => db.end(),
+    );
 });
 
 test("ログイン後の書籍検索で有効な書誌のみを返し、上流制限時も本人の枠を消費する", async ({
