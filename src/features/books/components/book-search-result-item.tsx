@@ -11,6 +11,7 @@ type BookSearchResultItemProps = {
     selectionDisabled: boolean;
     isUnconfirmed?: boolean;
     onToggle: () => void;
+    showReadingRecordLink?: boolean;
 };
 
 /**
@@ -22,6 +23,7 @@ export function BookSearchResultItem({
     selectionDisabled,
     isUnconfirmed = false,
     onToggle,
+    showReadingRecordLink = true,
 }: BookSearchResultItemProps) {
     const isRegistered = item.readingRecordId !== null;
 
@@ -59,18 +61,27 @@ export function BookSearchResultItem({
                     </span>
                 )}
 
-                {item.readingRecordId !== null && (
-                    <GuardedLink
-                        href={`/library/${item.readingRecordId}`}
-                        prefetch={false}
-                        aria-label={`${item.readingStatus === "finished" ? "読み終わった" : "読んでみる"}（登録済み）：${item.title}の読書記録を見る`}
-                        className="inline-flex min-h-6 w-fit max-w-full items-center gap-1 rounded-sm text-(length:--text-caption) text-primary outline-hidden underline-offset-2 hover:underline focus-visible:underline focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
-                    >
-                        <CheckIcon aria-hidden="true" className="size-3 shrink-0" />
-                        {item.readingStatus === "finished" ? "読み終わった" : "読んでみる"}
-                        <ChevronRightIcon aria-hidden="true" className="size-3 shrink-0" />
-                    </GuardedLink>
-                )}
+                {isRegistered &&
+                    (showReadingRecordLink ? (
+                        <GuardedLink
+                            href={`/library/${item.readingRecordId}`}
+                            prefetch={false}
+                            aria-label={`${item.readingStatus === "finished" ? "読み終わった" : "読んでみる"}（登録済み）：${item.title}の読書記録を見る`}
+                            className="inline-flex min-h-6 w-fit max-w-full items-center gap-1 rounded-sm text-(length:--text-caption) text-primary outline-hidden underline-offset-2 hover:underline focus-visible:underline focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
+                        >
+                            <CheckIcon aria-hidden="true" className="size-3 shrink-0" />
+                            {item.readingStatus === "finished" ? "読み終わった" : "読んでみる"}
+                            <ChevronRightIcon aria-hidden="true" className="size-3 shrink-0" />
+                        </GuardedLink>
+                    ) : (
+                        <span
+                            aria-label={`${item.readingStatus === "finished" ? "読み終わった" : "読んでみる"}（登録済み）`}
+                            className="inline-flex min-h-6 w-fit max-w-full items-center gap-1 rounded-sm text-(length:--text-caption) text-primary"
+                        >
+                            <CheckIcon aria-hidden="true" className="size-3 shrink-0" />
+                            {item.readingStatus === "finished" ? "読み終わった" : "読んでみる"}
+                        </span>
+                    ))}
             </span>
         </>
     );

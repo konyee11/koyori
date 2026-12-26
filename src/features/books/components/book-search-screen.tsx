@@ -17,8 +17,14 @@ import { useNavigationGuard } from "@/components/providers/navigation-guard-prov
 import { useBookRegistration } from "@/features/books/hooks/use-book-registration.ts";
 import { BookRegistrationSuccessPanel } from "@/features/books/components/book-registration-success-panel.tsx";
 import type { BookSearchEntry } from "@/features/books/types.ts";
+import { registerBooksAsFinishedAction } from "@/features/books/actions/register-books-as-finished.ts";
+import { registerOnboardingStep1BooksAction } from "@/features/onboarding/actions/register-step1-books.ts";
 
-export function BookSearchScreen() {
+type BookSearchScreenProps = {
+    mode?: "normal" | "onboarding";
+};
+
+export function BookSearchScreen({ mode = "normal" }: BookSearchScreenProps) {
     const [visit, setVisit] = useState(0);
 
     useLayoutEffect(() => {
@@ -26,11 +32,11 @@ export function BookSearchScreen() {
         return () => setVisit((previous) => previous + 1);
     }, []);
 
-    return <BookSearchSession key={visit} />;
+    return <BookSearchSession key={visit} mode={mode} />;
 }
 
 /** 読了本の検索・選択・登録を、画面に滞在している間だけ保持する。 */
-function BookSearchSession() {
+function BookSearchSession({ mode }: Required<BookSearchScreenProps>) {
     const [inputQuery, setInputQuery] = useState("");
     const [unconfirmedVolumeIds, setUnconfirmedVolumeIds] = useState<ReadonlySet<string>>(
         () => new Set(),
@@ -55,7 +61,11 @@ function BookSearchSession() {
         isRetryBlocked,
     } = useBookSearch(applyCurrentBooks);
 
-    const { isSubmitting, registerBooks } = useBookRegistration();
+    const registerAction =
+        mode === "normal" ? registerBooksAsFinishedAction : registerOnboardingStep1BooksAction;
+    const showReadingRecordLink = mode === "normal";
+
+    const { isSubmitting, registerBooks } = useBookRegistration(registerAction);
     const [registrationError, setRegistrationError] = useState<string | null>(null);
     const [registeredCount, setRegisteredCount] = useState<number | null>(null);
     const registrationPanelRef = useRef<HTMLElement>(null);
@@ -99,7 +109,11 @@ function BookSearchSession() {
             // コミット確認済みのDTOで該当行を同期し、成功確認のための再取得を省く。
             applyReadingRecordUpdates(outcome.books);
             clearSelection();
-            switchRegistrationPanel(outcome.books.length);
+            if (mode === "normal") {
+                switchRegistrationPanel(outcome.books.length);
+            } else {
+                window.location.replace("/onboarding");
+            }
             return;
         }
 
@@ -202,6 +216,7 @@ function BookSearchSession() {
                         isSelectionFull={selectedBooks.length >= BOOK_SELECTION_LIMIT}
                         isSubmitting={isSubmitting}
                         unconfirmedVolumeIds={unconfirmedVolumeIds}
+                        showReadingRecordLink={showReadingRecordLink}
                     />
                 )}
 

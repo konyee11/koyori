@@ -4,7 +4,6 @@ import { useEffect, useRef, useState } from "react";
 import type { RegisterBooksAsFinishedInput } from "@/features/books/registration-schema.ts";
 import type { ActionResult } from "@/lib/action-result.ts";
 import type { RegisteredFinishedBook } from "@/features/books/types.ts";
-import { registerBooksAsFinishedAction } from "@/features/books/actions/register-books-as-finished.ts";
 import {
     recheckBookRegistration,
     type RegistrationRecheckResult,
@@ -12,13 +11,17 @@ import {
 
 type RegistrationActionResult = ActionResult<RegisteredFinishedBook[]>;
 
+type RegistrationAction = (
+    input: RegisterBooksAsFinishedInput,
+) => Promise<RegistrationActionResult>;
+
 type BookRegistrationOutcome =
     | { kind: "success"; books: RegisteredFinishedBook[] }
     | { kind: "failure"; message: string }
     | { kind: "rechecked"; message: string; recheck: RegistrationRecheckResult };
 
 /** 一括登録と、競合・結果不明時の本人状態の再照会を管理する。 */
-export function useBookRegistration() {
+export function useBookRegistration(registrationAction: RegistrationAction) {
     // stateで画面を更新し、refで再描画を待たずに二重送信を防ぐ。
     const [isSubmitting, setIsSubmitting] = useState(false);
     const requestRef = useRef<AbortController | null>(null);
@@ -37,7 +40,7 @@ export function useBookRegistration() {
         setIsSubmitting(true);
 
         try {
-            const result = await executeRegistration(input);
+            const result = await executeRegistration(input, registrationAction);
             // 離脱は送信済みActionの取り消しにならない。離脱した画面のための照会は省く。
             if (controller.signal.aborted) return null;
             if (result.success) return { kind: "success", books: result.data };
@@ -66,9 +69,10 @@ export function useBookRegistration() {
 
 async function executeRegistration(
     input: RegisterBooksAsFinishedInput,
+    action: RegistrationAction,
 ): Promise<RegistrationActionResult> {
     try {
-        return await registerBooksAsFinishedAction(input);
+        return await action(input);
     } catch {
         // 応答を失ってもサーバーでコミット済みの可能性があるため、成功表示や自動再送は行わない。
         return {

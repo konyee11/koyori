@@ -28,7 +28,7 @@ afterEach(() => {
 });
 
 it("0冊では送信せず、同じレンダリング内で連続して呼んでも一度だけ送信する", async () => {
-    const { result } = renderHook(useBookRegistration);
+    const { result } = renderHook(() => useBookRegistration(registerBooksAsFinishedAction));
     const action = Promise.withResolvers<ActionResult<RegisteredFinishedBook[]>>();
     registration.mockReturnValueOnce(action.promise);
     const { registerBooks } = result.current;
@@ -49,7 +49,9 @@ it("0冊では送信せず、同じレンダリング内で連続して呼んで
 });
 
 it("Actionの応答前に画面を離れた場合は、応答後の詳細GETを開始しない", async () => {
-    const { result, unmount } = renderHook(useBookRegistration);
+    const { result, unmount } = renderHook(() =>
+        useBookRegistration(registerBooksAsFinishedAction),
+    );
     const action = Promise.withResolvers<ActionResult<RegisteredFinishedBook[]>>();
     registration.mockReturnValueOnce(action.promise);
 
@@ -66,7 +68,9 @@ it("Actionの応答前に画面を離れた場合は、応答後の詳細GETを�
 });
 
 it("再照会中に画面を離れると詳細GETを中断し、結果を反映しない", async () => {
-    const { result, unmount } = renderHook(useBookRegistration);
+    const { result, unmount } = renderHook(() =>
+        useBookRegistration(registerBooksAsFinishedAction),
+    );
     const recheck = Promise.withResolvers<Response>();
     fetchMock.mockReturnValueOnce(recheck.promise);
     registration.mockResolvedValueOnce({

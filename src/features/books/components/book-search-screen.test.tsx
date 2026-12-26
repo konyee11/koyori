@@ -12,8 +12,11 @@ import { BookSearchScreen } from "./book-search-screen";
 vi.mock("@/features/books/actions/register-books-as-finished.ts", () => ({
     registerBooksAsFinishedAction: vi.fn(),
 }));
+vi.mock("@/features/onboarding/actions/register-step1-books.ts", () => ({
+    registerOnboardingStep1BooksAction: vi.fn(),
+}));
 
-const registration = vi.mocked(registerBooksAsFinishedAction);
+const mockRegisterBooksAsFinishedAction = vi.mocked(registerBooksAsFinishedAction);
 const fetchMock = vi.fn<typeof fetch>();
 const leave = vi.fn();
 
@@ -103,8 +106,8 @@ async function openSelectionPanel(user: ReturnType<typeof userEvent.setup>, coun
 
 beforeEach(() => {
     vi.stubGlobal("fetch", fetchMock);
+    vi.resetAllMocks();
     fetchMock.mockReset().mockRejectedValue(new Error("Unexpected test request"));
-    registration.mockReset();
     leave.mockReset();
 });
 
@@ -396,7 +399,7 @@ describe("選択パネル", () => {
         expect(
             within(selectionPanel()).getByText("登録済みです。選択を解除してください。"),
         ).toBeVisible();
-        expect(registration).not.toHaveBeenCalled();
+        expect(mockRegisterBooksAsFinishedAction).not.toHaveBeenCalled();
     });
 });
 
@@ -414,8 +417,9 @@ describe("読了本の一括登録", () => {
         await user.click(selectionButton(morning.title));
         await openSelectionPanel(user, 1);
 
-        const action = Promise.withResolvers<Awaited<ReturnType<typeof registration>>>();
-        registration.mockReturnValueOnce(action.promise);
+        const action =
+            Promise.withResolvers<Awaited<ReturnType<typeof mockRegisterBooksAsFinishedAction>>>();
+        mockRegisterBooksAsFinishedAction.mockReturnValueOnce(action.promise);
         await user.dblClick(registerButton(1));
         const pending = screen.getByRole("button", { name: "登録状況を確認しています..." });
         expect(pending).toHaveAttribute("aria-disabled", "true");
@@ -427,7 +431,7 @@ describe("読了本の一括登録", () => {
         expect(selectionButton(evening.title)).toBeDisabled();
         expect(screen.getByRole("button", { name: `${morning.title}の選択を解除` })).toBeDisabled();
         expect(screen.getByRole("button", { name: "すべて解除" })).toBeDisabled();
-        expect(registration).toHaveBeenCalledExactlyOnceWith({
+        expect(mockRegisterBooksAsFinishedAction).toHaveBeenCalledExactlyOnceWith({
             books: [{ volumeId: "morning", registrationProof: "proof-morning" }],
         });
 
@@ -461,7 +465,10 @@ describe("読了本の一括登録", () => {
         fetchMock.mockResolvedValueOnce(page([morning, evening]));
         await searchBooks(user, "紙縒り");
         await user.click(selectionButton(morning.title));
-        registration.mockResolvedValueOnce({ success: true, data: [savedMorning] });
+        mockRegisterBooksAsFinishedAction.mockResolvedValueOnce({
+            success: true,
+            data: [savedMorning],
+        });
         await user.click(registerButton(1));
         expect(screen.getByRole("region", { name: "登録完了" })).toBeVisible();
 
@@ -474,7 +481,7 @@ describe("読了本の一括登録", () => {
     it("通常エラーでは選択と検索結果を保持し、詳細GETを実行しない", async () => {
         const user = renderScreen();
         await selectBooks(user, [morning]);
-        registration.mockResolvedValueOnce({
+        mockRegisterBooksAsFinishedAction.mockResolvedValueOnce({
             success: false,
             error: { code: "UPSTREAM_UNAVAILABLE", message: "時間をおいてお試しください。" },
         });
@@ -490,7 +497,7 @@ describe("読了本の一括登録", () => {
     it("CONFLICTで全冊の状態を照会し、登録済みの本を解除すると残りだけを再登録できる", async () => {
         const user = renderScreen();
         await selectBooks(user, [morning, evening]);
-        registration.mockResolvedValueOnce({
+        mockRegisterBooksAsFinishedAction.mockResolvedValueOnce({
             success: false,
             error: { code: "CONFLICT", message: "既に登録されている書籍が含まれています。" },
         });
@@ -518,7 +525,7 @@ describe("読了本の一括登録", () => {
         ).toBeVisible();
         await user.click(screen.getByRole("button", { name: `${morning.title}の選択を解除` }));
 
-        registration.mockResolvedValueOnce({
+        mockRegisterBooksAsFinishedAction.mockResolvedValueOnce({
             success: true,
             data: [
                 {
@@ -529,7 +536,7 @@ describe("読了本の一括登録", () => {
             ],
         });
         await user.click(registerButton(1));
-        expect(registration).toHaveBeenLastCalledWith({
+        expect(mockRegisterBooksAsFinishedAction).toHaveBeenLastCalledWith({
             books: [{ volumeId: "evening", registrationProof: "fresh-evening" }],
         });
         expect(screen.getByRole("status")).toHaveTextContent("1冊を登録しました。");
@@ -538,7 +545,7 @@ describe("読了本の一括登録", () => {
     it("INTERNAL_ERROR後、照会で登録済みと確認しても今回の成功は表示しない", async () => {
         const user = renderScreen();
         await selectBooks(user, [morning]);
-        registration.mockResolvedValueOnce({
+        mockRegisterBooksAsFinishedAction.mockResolvedValueOnce({
             success: false,
             error: { code: "INTERNAL_ERROR", message: "登録状況を確認してください。" },
         });
@@ -557,13 +564,15 @@ describe("読了本の一括登録", () => {
         const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
         await user.click(screen.getByRole("button", { name: "画面を離れる" }));
         expect(confirm).not.toHaveBeenCalled();
-        expect(registration).toHaveBeenCalledOnce();
+        expect(mockRegisterBooksAsFinishedAction).toHaveBeenCalledOnce();
     });
 
     it("Actionの通信例外と照会の部分失敗を扱い、全結果を待ってから未確認の再送を制限する", async () => {
         const user = renderScreen();
         await selectBooks(user, [morning, evening]);
-        registration.mockRejectedValueOnce(new Error("Actionの応答を受信できませんでした"));
+        mockRegisterBooksAsFinishedAction.mockRejectedValueOnce(
+            new Error("Actionの応答を受信できませんでした"),
+        );
         const pendingDetail = Promise.withResolvers<Response>();
         fetchMock
             .mockReturnValueOnce(pendingDetail.promise)
@@ -600,7 +609,7 @@ describe("読了本の一括登録", () => {
         await user.click(selectionButton(evening.title));
         expect(selectionButton(evening.title)).toBeDisabled();
         expect(registerButton(0)).toBeDisabled();
-        expect(registration).toHaveBeenCalledOnce();
+        expect(mockRegisterBooksAsFinishedAction).toHaveBeenCalledOnce();
         expect(screen.queryByRole("region", { name: "登録完了" })).not.toBeInTheDocument();
     });
 
@@ -608,7 +617,7 @@ describe("読了本の一括登録", () => {
         const user = renderScreen();
         await selectBooks(user, [morning, evening]);
         await openSelectionPanel(user, 2);
-        registration.mockResolvedValueOnce({
+        mockRegisterBooksAsFinishedAction.mockResolvedValueOnce({
             success: false,
             error: { code: "INTERNAL_ERROR", message: "登録状況を確認してください。" },
         });
@@ -623,7 +632,7 @@ describe("読了本の一括登録", () => {
         expect(registerButton(2)).toBeDisabled();
         expect(screen.queryByRole("link", { name: /読書記録を見る/ })).not.toBeInTheDocument();
         expect(screen.queryByRole("region", { name: "登録完了" })).not.toBeInTheDocument();
-        expect(registration).toHaveBeenCalledOnce();
+        expect(mockRegisterBooksAsFinishedAction).toHaveBeenCalledOnce();
 
         fetchMock.mockResolvedValueOnce(page([{ ...morning, registrationProof: "fresh-morning" }]));
         await searchBooks(user, "朝");
@@ -638,10 +647,13 @@ describe("読了本の一括登録", () => {
 
         await user.click(screen.getByRole("button", { name: `${evening.title}の選択を解除` }));
         expect(registerButton(1)).toBeEnabled();
-        expect(registration).toHaveBeenCalledOnce();
-        registration.mockResolvedValueOnce({ success: true, data: [savedMorning] });
+        expect(mockRegisterBooksAsFinishedAction).toHaveBeenCalledOnce();
+        mockRegisterBooksAsFinishedAction.mockResolvedValueOnce({
+            success: true,
+            data: [savedMorning],
+        });
         await user.click(registerButton(1));
-        expect(registration).toHaveBeenLastCalledWith({
+        expect(mockRegisterBooksAsFinishedAction).toHaveBeenLastCalledWith({
             books: [{ volumeId: "morning", registrationProof: "fresh-morning" }],
         });
     });
