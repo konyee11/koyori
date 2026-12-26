@@ -49,9 +49,12 @@ const meta = preview.meta({
         unconfirmedVolumeIds: new Set<string>(),
         onRegister: fn(),
         isRegistrationDisabled: true,
+        isInteractionDisabled: false,
     },
-    play: async ({ canvas, userEvent }) => {
-        await userEvent.click(canvas.getByRole("button", { name: "選択中の本（2冊）" }));
+    play: async ({ args, canvas, userEvent }) => {
+        await userEvent.click(
+            canvas.getByRole("button", { name: `選択中の本（${args.selectedBooks.length}冊）` }),
+        );
     },
 });
 
@@ -62,4 +65,16 @@ export const RegistrationUnconfirmed = meta.story({
         registrationError: "登録結果を確認できませんでした。登録状況を確認してください。",
         unconfirmedVolumeIds: new Set(["sample-unregistered"]),
     },
+});
+
+const lockedSelectionArgs = {
+    selectedBooks: [books[0]],
+    registrationError: null,
+    isInteractionDisabled: true,
+};
+
+export const InteractionsLocked = meta.story({ args: lockedSelectionArgs });
+
+export const Registering = meta.story({
+    args: { ...lockedSelectionArgs, isSubmitting: true },
 });

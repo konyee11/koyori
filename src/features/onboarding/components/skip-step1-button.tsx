@@ -1,53 +1,36 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { Button } from "@/components/ui/button.tsx";
+import { InlineNotice } from "@/components/ui/inline-notice.tsx";
 
-import { skipOnboardingStep1Action } from "@/features/onboarding/actions/skip-step1";
+type SkipStep1ButtonProps = {
+    onSkip: () => void;
+    disabled: boolean;
+    isSkipping: boolean;
+    errorMessage: string | null;
+};
 
-export function SkipStep1Button() {
-    const [isSubmitting, setIsSubmitting] = useState(false);
-    const [errorMessage, setErrorMessage] = useState("");
-    const submittingRef = useRef(false);
-
-    async function handleClick() {
-        if (submittingRef.current) return;
-
-        submittingRef.current = true;
-        setIsSubmitting(true);
-        setErrorMessage("");
-
-        try {
-            const result = await skipOnboardingStep1Action();
-
-            if (!result.success) {
-                setErrorMessage(result.error.message);
-                return;
-            }
-
-            window.location.replace("/receive");
-        } catch {
-            setErrorMessage("通信エラーが発生しました。ページを再読み込みしてお試しください。");
-        } finally {
-            submittingRef.current = false;
-            setIsSubmitting(false);
-        }
-    }
-
+export function SkipStep1Button({
+    onSkip,
+    disabled,
+    isSkipping,
+    errorMessage,
+}: SkipStep1ButtonProps) {
     return (
         <div className="flex flex-col items-center gap-3">
-            <button
+            <Button
                 type="button"
-                onClick={handleClick}
-                disabled={isSubmitting}
-                className="rounded-lg border border-stone-300 px-6 py-3 text-sm font-medium hover:bg-stone-100 disabled:opacity-50 dark:border-stone-700 dark:hover:bg-stone-800"
+                variant="ghost"
+                onClick={onSkip}
+                disabled={disabled}
+                loading={isSkipping}
+                loadingLabel="スキップしています..."
             >
-                {isSubmitting ? "処理中..." : "後で登録する（スキップ）"}
-            </button>
+                後で登録する（スキップ）
+            </Button>
 
             {errorMessage && (
-                <p role="alert" className="text-sm text-red-600">
-                    {errorMessage}
-                </p>
+                <InlineNotice variant="error" heading={errorMessage} role="alert" compact />
             )}
         </div>
     );

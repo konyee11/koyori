@@ -19,6 +19,7 @@ type BookSelectionPanelProps = {
     unconfirmedVolumeIds: ReadonlySet<string>;
     onRegister: () => void;
     isRegistrationDisabled: boolean;
+    isInteractionDisabled: boolean;
 };
 
 export function BookSelectionPanel({
@@ -31,6 +32,7 @@ export function BookSelectionPanel({
     unconfirmedVolumeIds,
     onRegister,
     isRegistrationDisabled,
+    isInteractionDisabled,
 }: BookSelectionPanelProps) {
     const [isOpen, setIsOpen] = useState(false);
     const contentId = useId();
@@ -111,7 +113,7 @@ export function BookSelectionPanel({
                                         type="button"
                                         aria-label={`${book.title}の選択を解除`}
                                         onClick={() => onRemove(book.googleVolumeId)}
-                                        disabled={isSubmitting}
+                                        disabled={isInteractionDisabled}
                                     >
                                         <XIcon aria-hidden="true" />
                                     </Button>
@@ -126,7 +128,7 @@ export function BookSelectionPanel({
                         size="sm"
                         onClick={onClear}
                         type="button"
-                        disabled={selectedBooks.length === 0 || isSubmitting}
+                        disabled={selectedBooks.length === 0 || isInteractionDisabled}
                     >
                         すべて解除
                     </Button>

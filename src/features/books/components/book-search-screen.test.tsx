@@ -1,5 +1,6 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { Activity } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
     NavigationGuardProvider,
@@ -8,6 +9,9 @@ import {
 import { registerBooksAsFinishedAction } from "@/features/books/actions/register-books-as-finished.ts";
 import type { BookDetailResponse, BookSearchEntry, BookSearchResponse } from "../types";
 import { BookSearchScreen } from "./book-search-screen";
+import { skipOnboardingStep1Action } from "@/features/onboarding/actions/skip-step1.ts";
+import { getOnboardingStatusAction } from "@/features/onboarding/actions/get-onboarding-status.ts";
+import { registerOnboardingStep1BooksAction } from "@/features/onboarding/actions/register-step1-books.ts";
 
 vi.mock("@/features/books/actions/register-books-as-finished.ts", () => ({
     registerBooksAsFinishedAction: vi.fn(),
@@ -15,8 +19,22 @@ vi.mock("@/features/books/actions/register-books-as-finished.ts", () => ({
 vi.mock("@/features/onboarding/actions/register-step1-books.ts", () => ({
     registerOnboardingStep1BooksAction: vi.fn(),
 }));
+vi.mock("@/features/onboarding/actions/skip-step1.ts", () => ({
+    skipOnboardingStep1Action: vi.fn(),
+}));
+vi.mock("@/features/onboarding/actions/get-onboarding-status.ts", () => ({
+    getOnboardingStatusAction: vi.fn(),
+}));
 
-const mockRegisterBooksAsFinishedAction = vi.mocked(registerBooksAsFinishedAction);
+const mockedRegisterBooksAsFinishedAction = vi.mocked(registerBooksAsFinishedAction);
+const mockedRegisterStep1BooksAction = vi.mocked(registerOnboardingStep1BooksAction);
+const mockedSkipOnboardingStep1Action = vi.mocked(skipOnboardingStep1Action);
+const mockedGetOnboardingStatusAction = vi.mocked(getOnboardingStatusAction);
+
+type RegistrationResult = Awaited<ReturnType<typeof registerOnboardingStep1BooksAction>>;
+type SkipResult = Awaited<ReturnType<typeof skipOnboardingStep1Action>>;
+type ProgressResult = Awaited<ReturnType<typeof getOnboardingStatusAction>>;
+
 const fetchMock = vi.fn<typeof fetch>();
 const leave = vi.fn();
 
@@ -59,11 +77,11 @@ function LeaveButton() {
     );
 }
 
-function renderScreen() {
+function renderScreen(mode: "normal" | "onboarding" = "normal") {
     const user = userEvent.setup();
     render(
         <NavigationGuardProvider>
-            <BookSearchScreen />
+            <BookSearchScreen mode={mode} />
             <LeaveButton />
         </NavigationGuardProvider>,
     );
@@ -82,6 +100,29 @@ function selectionButton(title: string) {
 
 function registerButton(count: number) {
     return screen.getByRole("button", { name: `${count}冊をまとめて登録する` });
+}
+
+function skipButton() {
+    return screen.getByRole("button", { name: "後で登録する（スキップ）" });
+}
+
+function recheckButton() {
+    return screen.getByRole("button", { name: "進捗を再確認する" });
+}
+
+function mockLocationReplace() {
+    const replace = vi.fn<Location["replace"]>();
+    // jsdomでは実際のページ遷移ができないため、遷移要求の行き先を検証する。
+    vi.stubGlobal(
+        "window",
+        new Proxy(window, {
+            get(target, key) {
+                if (key === "location") return { replace };
+                return Reflect.get(target, key, target);
+            },
+        }),
+    );
+    return replace;
 }
 
 function selectionPanel() {
@@ -399,7 +440,7 @@ describe("選択パネル", () => {
         expect(
             within(selectionPanel()).getByText("登録済みです。選択を解除してください。"),
         ).toBeVisible();
-        expect(mockRegisterBooksAsFinishedAction).not.toHaveBeenCalled();
+        expect(mockedRegisterBooksAsFinishedAction).not.toHaveBeenCalled();
     });
 });
 
@@ -418,8 +459,10 @@ describe("読了本の一括登録", () => {
         await openSelectionPanel(user, 1);
 
         const action =
-            Promise.withResolvers<Awaited<ReturnType<typeof mockRegisterBooksAsFinishedAction>>>();
-        mockRegisterBooksAsFinishedAction.mockReturnValueOnce(action.promise);
+            Promise.withResolvers<
+                Awaited<ReturnType<typeof mockedRegisterBooksAsFinishedAction>>
+            >();
+        mockedRegisterBooksAsFinishedAction.mockReturnValueOnce(action.promise);
         await user.dblClick(registerButton(1));
         const pending = screen.getByRole("button", { name: "登録状況を確認しています..." });
         expect(pending).toHaveAttribute("aria-disabled", "true");
@@ -431,7 +474,7 @@ describe("読了本の一括登録", () => {
         expect(selectionButton(evening.title)).toBeDisabled();
         expect(screen.getByRole("button", { name: `${morning.title}の選択を解除` })).toBeDisabled();
         expect(screen.getByRole("button", { name: "すべて解除" })).toBeDisabled();
-        expect(mockRegisterBooksAsFinishedAction).toHaveBeenCalledExactlyOnceWith({
+        expect(mockedRegisterBooksAsFinishedAction).toHaveBeenCalledExactlyOnceWith({
             books: [{ volumeId: "morning", registrationProof: "proof-morning" }],
         });
 
@@ -465,7 +508,7 @@ describe("読了本の一括登録", () => {
         fetchMock.mockResolvedValueOnce(page([morning, evening]));
         await searchBooks(user, "紙縒り");
         await user.click(selectionButton(morning.title));
-        mockRegisterBooksAsFinishedAction.mockResolvedValueOnce({
+        mockedRegisterBooksAsFinishedAction.mockResolvedValueOnce({
             success: true,
             data: [savedMorning],
         });
@@ -481,7 +524,7 @@ describe("読了本の一括登録", () => {
     it("通常エラーでは選択と検索結果を保持し、詳細GETを実行しない", async () => {
         const user = renderScreen();
         await selectBooks(user, [morning]);
-        mockRegisterBooksAsFinishedAction.mockResolvedValueOnce({
+        mockedRegisterBooksAsFinishedAction.mockResolvedValueOnce({
             success: false,
             error: { code: "UPSTREAM_UNAVAILABLE", message: "時間をおいてお試しください。" },
         });
@@ -497,7 +540,7 @@ describe("読了本の一括登録", () => {
     it("CONFLICTで全冊の状態を照会し、登録済みの本を解除すると残りだけを再登録できる", async () => {
         const user = renderScreen();
         await selectBooks(user, [morning, evening]);
-        mockRegisterBooksAsFinishedAction.mockResolvedValueOnce({
+        mockedRegisterBooksAsFinishedAction.mockResolvedValueOnce({
             success: false,
             error: { code: "CONFLICT", message: "既に登録されている書籍が含まれています。" },
         });
@@ -525,7 +568,7 @@ describe("読了本の一括登録", () => {
         ).toBeVisible();
         await user.click(screen.getByRole("button", { name: `${morning.title}の選択を解除` }));
 
-        mockRegisterBooksAsFinishedAction.mockResolvedValueOnce({
+        mockedRegisterBooksAsFinishedAction.mockResolvedValueOnce({
             success: true,
             data: [
                 {
@@ -536,7 +579,7 @@ describe("読了本の一括登録", () => {
             ],
         });
         await user.click(registerButton(1));
-        expect(mockRegisterBooksAsFinishedAction).toHaveBeenLastCalledWith({
+        expect(mockedRegisterBooksAsFinishedAction).toHaveBeenLastCalledWith({
             books: [{ volumeId: "evening", registrationProof: "fresh-evening" }],
         });
         expect(screen.getByRole("status")).toHaveTextContent("1冊を登録しました。");
@@ -545,7 +588,7 @@ describe("読了本の一括登録", () => {
     it("INTERNAL_ERROR後、照会で登録済みと確認しても今回の成功は表示しない", async () => {
         const user = renderScreen();
         await selectBooks(user, [morning]);
-        mockRegisterBooksAsFinishedAction.mockResolvedValueOnce({
+        mockedRegisterBooksAsFinishedAction.mockResolvedValueOnce({
             success: false,
             error: { code: "INTERNAL_ERROR", message: "登録状況を確認してください。" },
         });
@@ -564,13 +607,13 @@ describe("読了本の一括登録", () => {
         const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
         await user.click(screen.getByRole("button", { name: "画面を離れる" }));
         expect(confirm).not.toHaveBeenCalled();
-        expect(mockRegisterBooksAsFinishedAction).toHaveBeenCalledOnce();
+        expect(mockedRegisterBooksAsFinishedAction).toHaveBeenCalledOnce();
     });
 
     it("Actionの通信例外と照会の部分失敗を扱い、全結果を待ってから未確認の再送を制限する", async () => {
         const user = renderScreen();
         await selectBooks(user, [morning, evening]);
-        mockRegisterBooksAsFinishedAction.mockRejectedValueOnce(
+        mockedRegisterBooksAsFinishedAction.mockRejectedValueOnce(
             new Error("Actionの応答を受信できませんでした"),
         );
         const pendingDetail = Promise.withResolvers<Response>();
@@ -609,7 +652,7 @@ describe("読了本の一括登録", () => {
         await user.click(selectionButton(evening.title));
         expect(selectionButton(evening.title)).toBeDisabled();
         expect(registerButton(0)).toBeDisabled();
-        expect(mockRegisterBooksAsFinishedAction).toHaveBeenCalledOnce();
+        expect(mockedRegisterBooksAsFinishedAction).toHaveBeenCalledOnce();
         expect(screen.queryByRole("region", { name: "登録完了" })).not.toBeInTheDocument();
     });
 
@@ -617,7 +660,7 @@ describe("読了本の一括登録", () => {
         const user = renderScreen();
         await selectBooks(user, [morning, evening]);
         await openSelectionPanel(user, 2);
-        mockRegisterBooksAsFinishedAction.mockResolvedValueOnce({
+        mockedRegisterBooksAsFinishedAction.mockResolvedValueOnce({
             success: false,
             error: { code: "INTERNAL_ERROR", message: "登録状況を確認してください。" },
         });
@@ -632,7 +675,7 @@ describe("読了本の一括登録", () => {
         expect(registerButton(2)).toBeDisabled();
         expect(screen.queryByRole("link", { name: /読書記録を見る/ })).not.toBeInTheDocument();
         expect(screen.queryByRole("region", { name: "登録完了" })).not.toBeInTheDocument();
-        expect(mockRegisterBooksAsFinishedAction).toHaveBeenCalledOnce();
+        expect(mockedRegisterBooksAsFinishedAction).toHaveBeenCalledOnce();
 
         fetchMock.mockResolvedValueOnce(page([{ ...morning, registrationProof: "fresh-morning" }]));
         await searchBooks(user, "朝");
@@ -647,14 +690,352 @@ describe("読了本の一括登録", () => {
 
         await user.click(screen.getByRole("button", { name: `${evening.title}の選択を解除` }));
         expect(registerButton(1)).toBeEnabled();
-        expect(mockRegisterBooksAsFinishedAction).toHaveBeenCalledOnce();
-        mockRegisterBooksAsFinishedAction.mockResolvedValueOnce({
+        expect(mockedRegisterBooksAsFinishedAction).toHaveBeenCalledOnce();
+        mockedRegisterBooksAsFinishedAction.mockResolvedValueOnce({
             success: true,
             data: [savedMorning],
         });
         await user.click(registerButton(1));
-        expect(mockRegisterBooksAsFinishedAction).toHaveBeenLastCalledWith({
+        expect(mockedRegisterBooksAsFinishedAction).toHaveBeenLastCalledWith({
             books: [{ volumeId: "morning", registrationProof: "fresh-morning" }],
         });
     });
+});
+
+describe("オンボーディングSTEP 1", () => {
+    it("進捗を確認できない場合は登録とスキップを制限する", async () => {
+        mockedSkipOnboardingStep1Action.mockResolvedValueOnce({
+            success: false,
+            error: {
+                code: "CONFLICT",
+                message: "初回設定の状態が変更されています。ページを再読み込みしてください。",
+            },
+        });
+        mockedGetOnboardingStatusAction.mockResolvedValueOnce({
+            success: false,
+            error: {
+                code: "INTERNAL_ERROR",
+                message: "初回設定の進捗を取得できませんでした。",
+            },
+        });
+
+        const user = renderScreen("onboarding");
+
+        await selectBooks(user, [morning]);
+
+        await user.click(screen.getByRole("button", { name: "後で登録する（スキップ）" }));
+
+        expect(screen.getByRole("button", { name: "1冊をまとめて登録する" })).toBeDisabled();
+        expect(screen.getByRole("button", { name: "後で登録する（スキップ）" })).toBeDisabled();
+        expect(screen.getByRole("button", { name: "進捗を再確認する" })).toBeVisible();
+        expect(screen.getByRole("button", { name: "進捗を再確認する" })).toBeEnabled();
+    });
+
+    it("STEP 1の進捗を再確認できた場合は選択を維持して操作制限を解除する", async () => {
+        mockedSkipOnboardingStep1Action.mockResolvedValueOnce({
+            success: false,
+            error: {
+                code: "CONFLICT",
+                message: "初回設定の状態が変更されています。",
+            },
+        });
+        mockedGetOnboardingStatusAction
+            .mockResolvedValueOnce({
+                success: false,
+                error: {
+                    code: "INTERNAL_ERROR",
+                    message: "初回設定の進捗を取得できませんでした。",
+                },
+            })
+            .mockRejectedValueOnce(new Error("進捗確認中の通信切断"))
+            .mockResolvedValueOnce({
+                success: true,
+                data: "step1",
+            });
+
+        const user = renderScreen("onboarding");
+        await selectBooks(user, [morning]);
+        await user.click(skipButton());
+        await user.click(recheckButton());
+
+        expect(registerButton(1)).toBeDisabled();
+        expect(skipButton()).toBeDisabled();
+        expect(recheckButton()).toBeEnabled();
+        expect(selectionButton(morning.title)).toHaveAttribute("aria-pressed", "true");
+
+        await user.click(recheckButton());
+
+        expect(screen.queryByRole("button", { name: "進捗を再確認する" })).not.toBeInTheDocument();
+        expect(registerButton(1)).toBeEnabled();
+        expect(skipButton()).toBeEnabled();
+        expect(selectionPanel()).toHaveFocus();
+        expect(selectionButton(morning.title)).toHaveAttribute("aria-pressed", "true");
+        expect(mockedSkipOnboardingStep1Action).toHaveBeenCalledOnce();
+        expect(mockedRegisterStep1BooksAction).not.toHaveBeenCalled();
+        expect(mockedGetOnboardingStatusAction).toHaveBeenCalledTimes(3);
+    });
+
+    it.each(["登録", "スキップ"] as const)(
+        "%sを先に押すと再描画前の二重送信と競合操作を止め、処理中の検索と選択変更を防ぐ",
+        async (first) => {
+            const registration = Promise.withResolvers<RegistrationResult>();
+            const skip = Promise.withResolvers<SkipResult>();
+            mockedRegisterStep1BooksAction.mockReturnValueOnce(registration.promise);
+            mockedSkipOnboardingStep1Action.mockReturnValueOnce(skip.promise);
+            mockedGetOnboardingStatusAction.mockResolvedValueOnce({ success: true, data: "step1" });
+
+            const user = renderScreen("onboarding");
+            fetchMock.mockResolvedValueOnce(page([morning, evening], 10));
+            await searchBooks(user, "紙縒り");
+            await user.click(selectionButton(morning.title));
+            await openSelectionPanel(user, 1);
+
+            const register = registerButton(1);
+            const skipControl = skipButton();
+            const remove = screen.getByRole("button", { name: `${morning.title}の選択を解除` });
+            const clear = screen.getByRole("button", { name: "すべて解除" });
+            const more = screen.getByRole("button", { name: "もっと見る" });
+            const [firstButton, otherButton] =
+                first === "登録" ? [register, skipControl] : [skipControl, register];
+            act(() => {
+                firstButton.click();
+                firstButton.click();
+                otherButton.click();
+                more.click();
+                remove.click();
+                clear.click();
+            });
+
+            expect(mockedRegisterStep1BooksAction).toHaveBeenCalledTimes(first === "登録" ? 1 : 0);
+            expect(mockedSkipOnboardingStep1Action).toHaveBeenCalledTimes(
+                first === "スキップ" ? 1 : 0,
+            );
+            expect(mockedRegisterBooksAsFinishedAction).not.toHaveBeenCalled();
+            expect(fetchMock).toHaveBeenCalledOnce();
+            expect(searchInput()).toBeDisabled();
+            expect(more).toBeDisabled();
+            expect(remove).toBeDisabled();
+            expect(clear).toBeDisabled();
+            expect(selectionButton(evening.title)).toBeDisabled();
+            expect(selectionButton(morning.title)).toHaveAttribute("aria-pressed", "true");
+            expect(
+                screen.queryByRole("button", { name: "登録状況を確認しています..." }) !== null,
+            ).toBe(first === "登録");
+
+            await act(async () => {
+                if (first === "登録") {
+                    registration.resolve({
+                        success: false,
+                        error: { code: "VALIDATION_ERROR", message: "登録できませんでした。" },
+                    });
+                } else {
+                    skip.reject(new Error("スキップの応答を受信できませんでした"));
+                }
+            });
+
+            expect(registerButton(1)).toBeEnabled();
+            expect(skipButton()).toBeEnabled();
+            expect(selectionButton(morning.title)).toHaveAttribute("aria-pressed", "true");
+            expect(mockedGetOnboardingStatusAction).toHaveBeenCalledTimes(
+                first === "スキップ" ? 1 : 0,
+            );
+        },
+    );
+
+    it.each([
+        { failure: "CONFLICT", result: { success: true, data: "completed" }, path: "/receive" },
+        {
+            failure: "ONBOARDING_REQUIRED",
+            result: { success: true, data: "step2" },
+            path: "/onboarding",
+        },
+        { failure: "通信例外", result: { success: true, data: "step2" }, path: "/onboarding" },
+        {
+            failure: "INTERNAL_ERROR",
+            result: {
+                success: false,
+                error: { code: "UNAUTHENTICATED", message: "ログインしてください。" },
+            },
+            path: "/login",
+        },
+    ] as const satisfies readonly { failure: string; result: ProgressResult; path: string }[])(
+        "登録の$failure後は再確認で得た進捗・認証状態に従って$pathへ遷移する",
+        async ({ failure, result, path }) => {
+            const progress = Promise.withResolvers<ProgressResult>();
+            mockedGetOnboardingStatusAction.mockReturnValueOnce(progress.promise);
+
+            if (failure === "通信例外") {
+                mockedRegisterStep1BooksAction.mockRejectedValueOnce(
+                    new Error("登録の応答を受信できませんでした"),
+                );
+            } else {
+                mockedRegisterStep1BooksAction.mockResolvedValueOnce({
+                    success: false,
+                    error: { code: failure, message: "現在の状態を確認してください。" },
+                });
+            }
+
+            const user = renderScreen("onboarding");
+            await selectBooks(user, [morning]);
+            if (failure !== "ONBOARDING_REQUIRED") fetchMock.mockResolvedValueOnce(detail(morning));
+
+            await user.click(registerButton(1));
+            expect(mockedGetOnboardingStatusAction).toHaveBeenCalledOnce();
+            expect(fetchMock).toHaveBeenCalledTimes(failure === "ONBOARDING_REQUIRED" ? 1 : 2);
+            expect(registerButton(1)).toBeDisabled();
+            expect(skipButton()).toBeDisabled();
+            expect(searchInput()).toBeDisabled();
+
+            const replace = mockLocationReplace();
+            await act(async () => progress.resolve(result));
+
+            expect(replace).toHaveBeenCalledExactlyOnceWith(path);
+            expect(screen.queryByRole("region", { name: "登録完了" })).not.toBeInTheDocument();
+            expect(registerButton(1)).toBeDisabled();
+            expect(skipButton()).toBeDisabled();
+            expect(selectionButton(morning.title)).toBeDisabled();
+            expect(mockedRegisterStep1BooksAction).toHaveBeenCalledOnce();
+            expect(mockedSkipOnboardingStep1Action).not.toHaveBeenCalled();
+        },
+    );
+
+    it("STEP 1に復旧しても、未確認の書籍は再検索で確認できるまで登録を制限する", async () => {
+        mockedRegisterStep1BooksAction.mockRejectedValueOnce(new Error("登録の応答を失った"));
+        mockedGetOnboardingStatusAction
+            .mockRejectedValueOnce(new Error("進捗を確認できなかった"))
+            .mockResolvedValueOnce({ success: true, data: "step1" });
+
+        const user = renderScreen("onboarding");
+        await selectBooks(user, [morning]);
+        fetchMock.mockResolvedValueOnce(new Response(null, { status: 503 }));
+        await user.click(registerButton(1));
+
+        expect(registerButton(1)).toBeDisabled();
+        expect(skipButton()).toBeDisabled();
+        await user.click(recheckButton());
+
+        expect(registerButton(1)).toBeDisabled();
+        expect(skipButton()).toBeEnabled();
+        expect(selectionButton(morning.title)).toHaveAttribute("aria-pressed", "true");
+        expect(mockedRegisterStep1BooksAction).toHaveBeenCalledOnce();
+        expect(mockedSkipOnboardingStep1Action).not.toHaveBeenCalled();
+
+        fetchMock.mockResolvedValueOnce(page([morning]));
+        await searchBooks(user, "紙縒り");
+        expect(registerButton(1)).toBeEnabled();
+        expect(selectionButton(morning.title)).toHaveAttribute("aria-pressed", "true");
+        expect(mockedRegisterStep1BooksAction).toHaveBeenCalledOnce();
+    });
+
+    it.each(["登録", "スキップ"] as const)(
+        "%sの確定成功時は選択を破棄し、対応する画面へ遷移する",
+        async (operation) => {
+            const registration = Promise.withResolvers<RegistrationResult>();
+            const skip = Promise.withResolvers<SkipResult>();
+            mockedRegisterStep1BooksAction.mockReturnValueOnce(registration.promise);
+            mockedSkipOnboardingStep1Action.mockReturnValueOnce(skip.promise);
+            const user = renderScreen("onboarding");
+            await selectBooks(user, [morning]);
+            await user.click(operation === "登録" ? registerButton(1) : skipButton());
+
+            const replace = mockLocationReplace();
+            await act(async () => {
+                if (operation === "登録") {
+                    registration.resolve({
+                        success: true,
+                        data: [
+                            {
+                                volumeId: morning.googleVolumeId,
+                                readingRecordId: "new-record",
+                                readingStatus: "finished",
+                            },
+                        ],
+                    });
+                } else {
+                    skip.resolve({ success: true, data: null });
+                }
+            });
+
+            expect(replace).toHaveBeenCalledExactlyOnceWith(
+                operation === "登録" ? "/onboarding" : "/receive",
+            );
+            expect(selectionButton(morning.title)).toHaveAttribute("aria-pressed", "false");
+            expect(registerButton(0)).toBeDisabled();
+            expect(skipButton()).toBeDisabled();
+            expect(mockedGetOnboardingStatusAction).not.toHaveBeenCalled();
+            expect(mockedRegisterBooksAsFinishedAction).not.toHaveBeenCalled();
+        },
+    );
+
+    it("再確認の連打と再確認中の登録・スキップを止める", async () => {
+        mockedSkipOnboardingStep1Action.mockRejectedValueOnce(new Error("通信切断"));
+        const progress = Promise.withResolvers<ProgressResult>();
+        mockedGetOnboardingStatusAction
+            .mockRejectedValueOnce(new Error("確認できませんでした"))
+            .mockReturnValueOnce(progress.promise);
+        const user = renderScreen("onboarding");
+        await selectBooks(user, [morning]);
+        await user.click(skipButton());
+
+        const recheck = recheckButton();
+        act(() => {
+            recheck.click();
+            recheck.click();
+        });
+
+        expect(mockedGetOnboardingStatusAction).toHaveBeenCalledTimes(2);
+        expect(registerButton(1)).toBeDisabled();
+        expect(skipButton()).toBeDisabled();
+        expect(searchInput()).toBeDisabled();
+        expect(screen.getByRole("button", { name: "進捗を確認しています..." })).toHaveAttribute(
+            "aria-busy",
+            "true",
+        );
+
+        await act(async () => progress.resolve({ success: true, data: "step1" }));
+        expect(registerButton(1)).toBeEnabled();
+        expect(mockedRegisterStep1BooksAction).not.toHaveBeenCalled();
+        expect(mockedSkipOnboardingStep1Action).toHaveBeenCalledOnce();
+    });
+
+    it.each(["スキップ", "進捗確認"] as const)(
+        "%sの応答前に画面を離れると古い応答による遷移を防ぐ",
+        async (operation) => {
+            const skip = Promise.withResolvers<SkipResult>();
+            const progress = Promise.withResolvers<ProgressResult>();
+            mockedGetOnboardingStatusAction.mockReturnValueOnce(progress.promise);
+            if (operation === "スキップ") {
+                mockedSkipOnboardingStep1Action.mockReturnValueOnce(skip.promise);
+            } else {
+                mockedSkipOnboardingStep1Action.mockRejectedValueOnce(new Error("通信切断"));
+            }
+            const user = userEvent.setup();
+            const view = (activityMode: "visible" | "hidden") => (
+                <NavigationGuardProvider>
+                    <Activity mode={activityMode}>
+                        <BookSearchScreen mode="onboarding" />
+                    </Activity>
+                </NavigationGuardProvider>
+            );
+            const { rerender } = render(view("visible"));
+            await selectBooks(user, [morning]);
+            await user.click(skipButton());
+            expect(mockedGetOnboardingStatusAction).toHaveBeenCalledTimes(
+                operation === "スキップ" ? 0 : 1,
+            );
+
+            const replace = mockLocationReplace();
+            rerender(view("hidden"));
+            await act(async () => {
+                skip.resolve({ success: true, data: null });
+                progress.resolve({ success: true, data: "completed" });
+            });
+            expect(replace).not.toHaveBeenCalled();
+
+            rerender(view("visible"));
+            expect(registerButton(0)).toBeDisabled();
+            expect(skipButton()).toBeEnabled();
+            expect(screen.queryByRole("list", { name: "検索結果" })).not.toBeInTheDocument();
+        },
+    );
 });
