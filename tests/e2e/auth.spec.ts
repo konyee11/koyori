@@ -392,6 +392,126 @@ test.describe("STEP 1", () => {
         await expect(page).toHaveURL("/onboarding");
         await expect(page.getByRole("heading", { name: "初回設定 STEP 1" })).toBeVisible();
     });
+
+    registrationTest(
+        "STEP 1で本を選択せずにスキップすると通常画面へ進む",
+        async ({ page, account, registration }) => {
+            await logIn(page, account);
+            await expect(page).toHaveURL("/onboarding");
+            await expect(page.getByRole("heading", { name: "初回設定 STEP 1" })).toBeVisible();
+
+            await expect(
+                page.getByRole("button", {
+                    name: "0冊をまとめて登録する",
+                }),
+            ).toBeDisabled();
+
+            const saved = await registration.readSavedBooks();
+            expect(saved).toHaveLength(0);
+
+            await page.getByRole("button", { name: "後で登録する（スキップ）" }).click();
+            await expect(page).toHaveURL("/receive");
+
+            expect(await account.readOnboardingStatus()).toBe("completed");
+            expect(await registration.readSavedBooks()).toHaveLength(0);
+        },
+    );
+});
+
+const bfcacheTest = registrationTest.extend({
+    page: async ({ playwright, baseURL }, runFixture) => {
+        // Headless ShellではBFCacheが利用できないため、このテストだけ通常版Chromiumで実行する。
+        const browser = await playwright.chromium.launch({
+            channel: "chromium",
+            ignoreDefaultArgs: ["--disable-back-forward-cache"],
+            // 認証画面のno-storeヘッダーを保ったまま、Cookieに変更がなければ復元できる設定を使う。
+            args: [
+                "--enable-features=CacheControlNoStoreEnterBackForwardCache:level/restore-unless-cookie-change",
+            ],
+        });
+        try {
+            await runFixture(await browser.newPage({ baseURL }));
+        } finally {
+            await browser.close();
+        }
+    },
+});
+
+bfcacheTest.describe("STEP 1のBFCache", () => {
+    bfcacheTest.use({ onboardingStatus: "step1" });
+
+    for (const { progress, path, heading } of [
+        { progress: "step2", path: "/onboarding?visit=bfcache", heading: "初回設定 STEP 2" },
+        { progress: "completed", path: "/receive", heading: "手紙を受け取る" },
+    ] as const) {
+        bfcacheTest(
+            `復元されたSTEP 1をDBの最新進捗 ${progress} に合わせる`,
+            async ({ page, account, registration }, testInfo) => {
+                const previousVisit = "/onboarding?visit=bfcache";
+                const pageshowKey = "e2e-onboarding-pageshow";
+                // 同じタブのsessionStorageに記録しておくと、復元直後に文書を再取得しても実測値が残る。
+                await page.addInitScript(
+                    ({ pageshowKey, previousVisit }) => {
+                        if (location.pathname + location.search !== previousVisit) return;
+                        window.addEventListener("pageshow", (event) => {
+                            const events = JSON.parse(sessionStorage.getItem(pageshowKey) ?? "[]");
+                            sessionStorage.setItem(
+                                pageshowKey,
+                                JSON.stringify([...events, event.persisted]),
+                            );
+                        });
+                    },
+                    { pageshowKey, previousVisit },
+                );
+
+                await logIn(page, account);
+                await expect(page).toHaveURL("/onboarding");
+                await page.goto(previousVisit);
+                await expect(page.getByRole("heading", { name: "初回設定 STEP 1" })).toBeVisible();
+                const selection = page.getByRole("button", { name: "選択中の本（0冊）" });
+                await selection.click();
+                await expect(selection).toHaveAttribute("aria-expanded", "true");
+
+                await page.goto("/onboarding");
+                if (progress === "step2") {
+                    await selectMorningBook(page, registration.query);
+                    await page.getByRole("button", { name: "1冊をまとめて登録する" }).click();
+                } else {
+                    await page.getByRole("button", { name: "後で登録する（スキップ）" }).click();
+                }
+                await expect(page.getByRole("heading", { name: heading })).toBeVisible();
+                expect(await account.readOnboardingStatus()).toBe(progress);
+
+                const documentRequests: string[] = [];
+                page.on("request", (request) => {
+                    const url = new URL(request.url());
+                    if (
+                        request.isNavigationRequest() &&
+                        url.pathname + url.search === previousVisit
+                    ) {
+                        documentRequests.push(request.method());
+                    }
+                });
+                await page.goBack({ waitUntil: "commit" });
+
+                // 通常の履歴ナビゲーションでは false が続くため、必ず復元時の true を確認する。
+                const readPageshowEvents = () =>
+                    page.evaluate((key) => sessionStorage.getItem(key), pageshowKey);
+                await expect
+                    .poll(() => readPageshowEvents().catch(() => null))
+                    .toMatch(/^\[false,true[,\]]/);
+                await expect.poll(() => documentRequests).toEqual(["GET"]);
+                await expect(page).toHaveURL(path);
+                await expect(page.getByRole("heading", { name: heading })).toBeVisible();
+                await expect(page.getByRole("heading", { name: "初回設定 STEP 1" })).toHaveCount(0);
+
+                await testInfo.attach("pageshow.persisted", {
+                    body: (await readPageshowEvents()) ?? "[]",
+                    contentType: "application/json",
+                });
+            },
+        );
+    }
 });
 
 test.describe("STEP 2", () => {

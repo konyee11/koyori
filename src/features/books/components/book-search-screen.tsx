@@ -35,6 +35,19 @@ export function BookSearchScreen({ mode = "normal" }: BookSearchScreenProps) {
         return () => setVisit((previous) => previous + 1);
     }, []);
 
+    useEffect(() => {
+        if (mode !== "onboarding") return;
+
+        function handlePageShow(event: PageTransitionEvent) {
+            // BFCacheはサーバーの進捗判定を通らず古いSTEP 1を復元する。
+            // 復元時だけ再読み込みし、現在のセッションとDB進捗で表示先を決め直す。
+            if (event.persisted) window.location.reload();
+        }
+
+        window.addEventListener("pageshow", handlePageShow);
+        return () => window.removeEventListener("pageshow", handlePageShow);
+    }, [mode]);
+
     return <BookSearchSession key={visit} mode={mode} />;
 }
 
