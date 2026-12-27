@@ -8,6 +8,7 @@ type OnboardingStatus = "step1" | "step2" | "completed";
 type AuthFixture = {
     email: string;
     password: string;
+    clientIp: string;
     bookRequestCount: () => Promise<number>;
     hasSession: () => Promise<boolean>;
     readOnboardingStatus: () => Promise<OnboardingStatus>;
@@ -27,6 +28,7 @@ type RegistrationFixture = {
     query: string;
     volumeIds: string[];
     readSavedBooks: () => Promise<SavedBook[]>;
+    readProfileBooks: () => Promise<{ recordId: string; position: number }[]>;
 };
 
 // 本処理と後片付けの失敗を両方保持し、途中で失敗しても残りの後片付けを実行する。
@@ -110,6 +112,7 @@ const test = base.extend<{ onboardingStatus: OnboardingStatus; account: AuthFixt
                 await runFixture({
                     email,
                     password,
+                    clientIp: ip,
                     bookRequestCount: async () => {
                         const { rows } = await db.query<{ request_count: number }>(
                             "select request_count from book_api_rate_limits where user_id = $1",
@@ -159,16 +162,24 @@ const test = base.extend<{ onboardingStatus: OnboardingStatus; account: AuthFixt
     },
 });
 
-const registrationTest = test.extend<{ registration: RegistrationFixture }>({
-    registration: async ({ account }, runFixture) => {
+const registrationTest = test.extend<{
+    registration: RegistrationFixture;
+    failFirstBookDetail: boolean;
+}>({
+    failFirstBookDetail: [false, { option: true }],
+    registration: async ({ account, failFirstBookDetail }, runFixture) => {
         const db = new Client({ connectionString: readE2eDatabaseUrl() });
         const fixtureId = randomUUID();
-        const volumeIds = [`e2e_bulk_a_${fixtureId}`, `e2e_bulk_b_${fixtureId}`];
+        const fixtureKind = failFirstBookDetail ? "refresh" : "bulk";
+        const volumeIds = [
+            `e2e_${fixtureKind}_a_${fixtureId}`,
+            `e2e_${fixtureKind}_b_${fixtureId}`,
+        ];
         await db.connect();
         await runWithCleanup(
             async () => {
                 await runFixture({
-                    query: `一括登録 ${fixtureId}`,
+                    query: `${failFirstBookDetail ? "書誌再取得" : "一括登録"} ${fixtureId}`,
                     volumeIds,
                     readSavedBooks: async () => {
                         const { rows } = await db.query<SavedBook>(
@@ -181,6 +192,17 @@ const registrationTest = test.extend<{ registration: RegistrationFixture }>({
                            join "user" u on r.user_id = u.id
                           where u.email = $1
                           order by b.google_volume_id`,
+                            [account.email],
+                        );
+                        return rows;
+                    },
+                    readProfileBooks: async () => {
+                        const { rows } = await db.query<{ recordId: string; position: number }>(
+                            `select p.reading_record_id as "recordId", p.position
+                               from profile_books p
+                               join "user" u on p.user_id = u.id
+                              where u.email = $1
+                              order by p.position`,
                             [account.email],
                         );
                         return rows;
@@ -229,6 +251,18 @@ async function selectMorningBook(page: Page, query: string) {
         .getByRole("button", { name: "紙縒りの朝" });
     await morning.click();
     await expect(morning).toHaveAttribute("aria-pressed", "true");
+}
+
+async function registerStep1Books(page: Page, query: string, count: 1 | 2) {
+    await selectMorningBook(page, query);
+    if (count === 2) {
+        await page
+            .getByRole("list", { name: "検索結果" })
+            .getByRole("button", { name: "紙縒りの夕べ" })
+            .click();
+    }
+    await page.getByRole("button", { name: `${count}冊をまとめて登録する` }).click();
+    await expect(page.getByRole("heading", { name: "心に残った本を選ぶ" })).toBeVisible();
 }
 
 // ストリーミング中の非表示DOMやActivityで保持された本棚のタブを対象にしない。
@@ -312,8 +346,8 @@ test.describe("STEP 1", () => {
     );
 
     registrationTest(
-        "STEP 1で読了本を登録するとSTEP 2へ進む",
-        async ({ page, account, registration }) => {
+        "STEP 1で登録後、STEP 2を再開し、選択順に名刺を保存して受信画面へ進む",
+        async ({ page, browser, baseURL, account, registration }) => {
             await logIn(page, account);
             await expect(page).toHaveURL("/onboarding");
             await expect(page.getByRole("heading", { name: "初回設定 STEP 1" })).toBeVisible();
@@ -323,38 +357,204 @@ test.describe("STEP 1", () => {
             await page.goto(previousVisit);
             await expect(page.getByRole("heading", { name: "初回設定 STEP 1" })).toBeVisible();
             await page.goto("/onboarding");
-            await selectMorningBook(page, registration.query);
-
-            await page
-                .getByRole("button", {
-                    name: "1冊をまとめて登録する",
-                })
-                .click();
+            await registerStep1Books(page, registration.query, 2);
 
             await expect(page).toHaveURL("/onboarding");
             await expect(page.getByRole("heading", { name: "心に残った本を選ぶ" })).toBeVisible();
 
-            await expect(
-                page.getByRole("button", { name: "紙縒りの朝", exact: true, pressed: false }),
-            ).toBeVisible();
+            const morning = page.getByRole("button", { name: "紙縒りの朝", exact: true });
+            await expect(morning).toHaveAttribute("aria-pressed", "false");
 
             const saved = await registration.readSavedBooks();
-            expect(saved).toHaveLength(1);
-            expect(saved[0].volumeId).toBe(registration.volumeIds[0]);
-            expect(saved[0].status).toBe("finished");
-            expect(saved[0].hasFinishedAt).toBe(true);
-            expect(saved[0].sourceLetterId).toBeNull();
-            expect(saved[0].onboardingStatus).toBe("step2");
+            expect(saved).toEqual(
+                registration.volumeIds.map((volumeId) => ({
+                    volumeId,
+                    recordId: expect.any(String),
+                    status: "finished",
+                    hasFinishedAt: true,
+                    sourceLetterId: null,
+                    onboardingStatus: "step2",
+                })),
+            );
 
+            await morning.click();
+            await expect(morning).toHaveAttribute("aria-pressed", "true");
             await page.reload();
             await expect(page).toHaveURL("/onboarding");
             await expect(page.getByRole("heading", { name: "心に残った本を選ぶ" })).toBeVisible();
+            await expect(morning).toHaveAttribute("aria-pressed", "false");
             await page.goBack();
             await expect(page).toHaveURL(previousVisit);
             await expect(page.getByRole("heading", { name: "心に残った本を選ぶ" })).toBeVisible();
             await expect(page.getByRole("heading", { name: "初回設定 STEP 1" })).toHaveCount(0);
+
+            await morning.click();
+            await expect(morning).toHaveAttribute("aria-pressed", "true");
+            const secondDevice = await browser.newContext({
+                baseURL,
+                viewport: { width: 390, height: 844 },
+                colorScheme: "dark",
+                reducedMotion: "reduce",
+                extraHTTPHeaders: { "x-forwarded-for": account.clientIp },
+            });
+            try {
+                const resumed = await secondDevice.newPage();
+                await logIn(resumed, account);
+                await expect(resumed).toHaveURL("/onboarding");
+                await expect(resumed.locator("html")).toHaveClass(/\bdark\b/);
+                await expect(
+                    resumed.getByRole("heading", { name: "心に残った本を選ぶ" }),
+                ).toBeVisible();
+                const resumedMorning = resumed.getByRole("button", {
+                    name: "紙縒りの朝",
+                    exact: true,
+                });
+                await expect(resumedMorning).toHaveAttribute("aria-pressed", "false");
+                await expect(
+                    resumed.getByRole("button", { name: "この0冊を登録してはじめる" }),
+                ).toBeDisabled();
+
+                const resumedEvening = resumed.getByRole("button", {
+                    name: "紙縒りの夕べ",
+                    exact: true,
+                });
+                await resumedEvening.focus();
+                await expect(resumedEvening).toBeFocused();
+                await resumed.keyboard.press("Space");
+                await expect(resumedEvening).toHaveAttribute("aria-pressed", "true");
+                await resumedMorning.click();
+                await resumed.getByRole("button", { name: "この2冊を登録してはじめる" }).click();
+                await expect(resumed).toHaveURL("/receive");
+                await expect(
+                    resumed.getByRole("heading", { name: "手紙を受け取る" }),
+                ).toBeVisible();
+                expect(await account.readOnboardingStatus()).toBe("completed");
+                expect(await registration.readProfileBooks()).toEqual([
+                    { recordId: saved[1].recordId, position: 1 },
+                    { recordId: saved[0].recordId, position: 2 },
+                ]);
+                await resumed.goto("/onboarding");
+                await expect(resumed).toHaveURL("/receive");
+            } finally {
+                await secondDevice.close();
+            }
         },
     );
+
+    registrationTest(
+        "STEP 2の保存応答が失われた後、明示的な確定照会で再送せず受信画面へ進む",
+        async ({ page, account, registration }) => {
+            await logIn(page, account);
+            await registerStep1Books(page, registration.query, 1);
+            await page.getByRole("button", { name: "紙縒りの朝", exact: true }).click();
+            const [savedBook] = await registration.readSavedBooks();
+            expect(savedBook.onboardingStatus).toBe("step2");
+
+            const actions: string[] = [];
+            let saveResponseStatus: number | undefined;
+            await page.route(
+                (url) => url.pathname === "/onboarding",
+                async (route) => {
+                    const request = route.request();
+                    const action = request.headers()["next-action"];
+                    if (request.method() !== "POST" || !action) {
+                        await route.continue();
+                        return;
+                    }
+
+                    actions.push(action);
+                    if (actions.length === 1) {
+                        // 本物の保存Actionをコミットさせ、ブラウザに届く応答だけを破棄する。
+                        const response = await route.fetch({ maxRedirects: 0 });
+                        saveResponseStatus = response.status();
+                        await response.dispose();
+                        await route.abort("connectionreset");
+                    } else if (actions.length === 2) {
+                        // 通信断が継続している間は自動照会も届かない。
+                        await route.abort("internetdisconnected");
+                    } else {
+                        await route.continue();
+                    }
+                },
+            );
+
+            const save = page.getByRole("button", { name: "この1冊を登録してはじめる" });
+            await save.click();
+            await expect(
+                page.getByText("初回設定の進捗を確認できませんでした。", { exact: true }),
+            ).toBeVisible();
+            await expect(page).toHaveURL("/onboarding");
+            await expect(save).toBeDisabled();
+            await expect(
+                page.getByRole("button", { name: "後で設定する", exact: true }),
+            ).toBeDisabled();
+            expect(saveResponseStatus).toBe(200);
+            expect(actions).toHaveLength(2);
+            expect(await account.readOnboardingStatus()).toBe("completed");
+            const expectedProfile = [{ recordId: savedBook.recordId, position: 1 }];
+            expect(await registration.readProfileBooks()).toEqual(expectedProfile);
+
+            await page.getByRole("button", { name: "進捗を再確認する" }).click();
+            await expect(page).toHaveURL("/receive");
+            await expect(page.getByRole("heading", { name: "心に残った本を選ぶ" })).toHaveCount(0);
+            await expect(page.getByRole("heading", { name: "手紙を受け取る" })).toBeVisible();
+            expect(actions).toHaveLength(3);
+            expect(actions[1]).toBe(actions[2]);
+            expect(actions[0]).not.toBe(actions[2]);
+            expect(await registration.readProfileBooks()).toEqual(expectedProfile);
+        },
+    );
+
+    registrationTest.describe("STEP 2の書誌再取得とスキップ", () => {
+        registrationTest.use({ failFirstBookDetail: true });
+
+        registrationTest(
+            "欠損本だけを再取得して選択順を維持し、スキップしても読了本を残す",
+            async ({ page, account, registration }) => {
+                await logIn(page, account);
+                await registerStep1Books(page, registration.query, 2);
+                const readingRecords = await registration.readSavedBooks();
+                expect(readingRecords).toHaveLength(2);
+                const morning = page.getByRole("button", { name: "紙縒りの朝", exact: true });
+                const evening = page.getByRole("button", { name: "紙縒りの夕べ", exact: true });
+                const missing = page.getByRole("button", { name: /^書誌情報未取得の本 \d+$/ });
+                await expect(
+                    page.getByText("一部の書誌情報を取得できませんでした", { exact: true }),
+                ).toBeVisible();
+                await expect(evening).toHaveCount(0);
+                await missing.click();
+                await morning.click();
+
+                const panel = page.getByRole("region", { name: "選択中の本" });
+                await panel.getByRole("button", { name: "選択中の本（2冊）" }).click();
+                const removalButtons = panel.getByRole("button", { name: /の選択を解除$/ });
+                await expect(removalButtons.nth(0)).toHaveAccessibleName(
+                    /^書誌情報未取得の本 \d+の選択を解除$/,
+                );
+                await expect(removalButtons.nth(1)).toHaveAccessibleName("紙縒りの朝の選択を解除");
+
+                const quotaBefore = await account.bookRequestCount();
+                await page.getByRole("button", { name: "再取得", exact: true }).click();
+                await expect(evening).toHaveAttribute("aria-pressed", "true");
+                await expect(morning).toHaveAttribute("aria-pressed", "true");
+                await expect(missing).toHaveCount(0);
+                await expect(removalButtons.nth(0)).toHaveAccessibleName(
+                    "紙縒りの夕べの選択を解除",
+                );
+                await expect(removalButtons.nth(1)).toHaveAccessibleName("紙縒りの朝の選択を解除");
+                expect(await account.bookRequestCount()).toBe(quotaBefore + 1);
+
+                await page.getByRole("button", { name: "後で設定する", exact: true }).click();
+                await expect(page).toHaveURL("/receive");
+                await expect(page.getByRole("heading", { name: "手紙を受け取る" })).toBeVisible();
+                expect(await account.readOnboardingStatus()).toBe("completed");
+                expect(await registration.readSavedBooks()).toEqual(
+                    readingRecords.map((record) => ({ ...record, onboardingStatus: "completed" })),
+                );
+                expect(await registration.readProfileBooks()).toEqual([]);
+            },
+        );
+    });
 
     registrationTest(
         "別タブでスキップした後に古いSTEP 1から登録しても、読書記録を作らず通常画面へ進む",
@@ -418,6 +618,7 @@ test.describe("STEP 1", () => {
 
             expect(await account.readOnboardingStatus()).toBe("completed");
             expect(await registration.readSavedBooks()).toHaveLength(0);
+            expect(await registration.readProfileBooks()).toEqual([]);
         },
     );
 });
