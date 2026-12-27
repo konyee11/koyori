@@ -4,6 +4,11 @@ import { redirect } from "next/navigation";
 import { auth } from "@/lib/auth";
 import { BookSearchScreen } from "@/features/books/components/book-search-screen.tsx";
 import { getOnboardingStatus } from "@/features/onboarding/services/get-onboarding-status.ts";
+import { Step2BookSelectionScreen } from "@/features/onboarding/components/step2-book-selection-screen.tsx";
+import { getStep2ReadingRecords } from "@/features/onboarding/services/get-step2-reading-records.ts";
+import { getBooksForDisplay } from "@/features/books/services/get-books-for-display.ts";
+import { Step2BookCandidate } from "@/features/onboarding/types.ts";
+import { connection } from "next/server";
 
 export const instant = false;
 
@@ -36,16 +41,23 @@ export default async function OnboardingPage() {
         );
     }
 
-    // STEP 2の画面実装までは、進捗ゲートの遷移先を仮表示する。
-    return (
-        <div className="flex flex-col items-center gap-4 px-4 py-8">
-            <h1 className="text-xl font-medium">初回設定 STEP 2</h1>
+    const step2ReadingRecords = await getStep2ReadingRecords(session.user.id);
+    const volumeIds = step2ReadingRecords.map((record) => record.googleVolumeId);
 
-            <p className="text-center text-stone-600 dark:text-stone-400">
-                名刺代わりの10冊を選びましょう。
-            </p>
+    await connection();
 
-            <p className="text-sm text-stone-500">※ 初回設定機能は後続Issueで実装します。</p>
-        </div>
-    );
+    const result = await getBooksForDisplay({
+        userId: session.user.id,
+        googleVolumeIds: volumeIds,
+    });
+
+    const step2BookCandidates: Step2BookCandidate[] = step2ReadingRecords.map((record) => ({
+        ...record,
+        book:
+            result.status === "completed"
+                ? (result.booksByVolumeId.get(record.googleVolumeId) ?? null)
+                : null,
+    }));
+
+    return <Step2BookSelectionScreen books={step2BookCandidates} />;
 }

@@ -18,7 +18,7 @@ html:has(.book-selection-panel[data-expanded="true"]) {
 }
 
 /* 本文が短い場合も、パネルを画面下部へ配置する。 */
-main:has(> .book-search-screen) {
+main:has(> .book-selection-screen) {
     display: flex;
     flex-direction: column;
 }

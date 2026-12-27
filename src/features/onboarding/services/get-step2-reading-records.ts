@@ -1,11 +1,7 @@
 import { db } from "@/db/client.ts";
 import { books, readingRecords } from "@/db/schema.ts";
 import { and, eq } from "drizzle-orm";
-
-type Step2ReadingRecord = {
-    readingRecordId: string;
-    googleVolumeId: string;
-};
+import { Step2ReadingRecord } from "@/features/onboarding/types.ts";
 
 export async function getStep2ReadingRecords(userId: string): Promise<Step2ReadingRecord[]> {
     // 本人の読了済み読書記録を取得する

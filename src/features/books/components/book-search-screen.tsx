@@ -328,7 +328,7 @@ function BookSearchSession({ mode }: Required<BookSearchScreenProps>) {
     }, [hasUnsavedSelection, setIsBlocked]);
 
     return (
-        <div className="book-search-screen mx-auto flex w-full min-w-0 max-w-(--container-reading) flex-1 flex-col gap-5 px-4 py-6 sm:gap-6 sm:px-6 sm:py-10">
+        <div className="book-selection-screen mx-auto flex w-full min-w-0 max-w-(--container-reading) flex-1 flex-col gap-5 px-4 py-6 sm:gap-6 sm:px-6 sm:py-10">
             <h1 className="font-heading text-(length:--text-page-title-mobile) leading-(--leading-heading) tracking-(--tracking-heading) sm:text-(length:--text-page-title)">
                 読了本を登録する
             </h1>
