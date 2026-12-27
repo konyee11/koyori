@@ -6,45 +6,23 @@
     position: sticky;
     bottom: env(safe-area-inset-bottom, 0px);
     z-index: 20;
-    max-block-size: calc(50dvh - env(safe-area-inset-bottom, 0px));
+    /* 拡大などで操作領域全体が収まらない場合も、すべての操作に到達できるようにする。 */
+    max-block-size: calc(100dvh - 4rem - env(safe-area-inset-bottom, 0px));
+    overflow-y: auto;
     margin-block-end: env(safe-area-inset-bottom, 0px);
+    /* スキップボタンのフォーカスリングがスクロール領域の下端で切れないようにする。 */
+    padding-block-end: 0.25rem;
 }
 
 /* 選択パネルとスキップを1つの固定領域として扱う。通常書籍検索の配置には適用しない。 */
 .onboarding-bottom-actions > .book-selection-panel {
     position: static;
-    min-block-size: 0;
-}
-
-/* 確定・スキップをスクロール領域の外に置き、一覧を先に縮める。案内が増えた場合はパネル本文もスクロールできる。 */
-.onboarding-bottom-actions .book-selection-panel-body {
-    display: flex;
-    flex-direction: column;
-    gap: 0.5rem;
-    min-block-size: 0;
-    overflow-y: auto;
-    /* スクロール領域の端でもフォーカスリングが切れないようにする。 */
-    margin: -0.25rem;
-    padding: 0.25rem;
-}
-
-.onboarding-bottom-actions .book-selection-panel-body > :not(.book-selection-details) {
     flex-shrink: 0;
 }
 
-.onboarding-bottom-actions .book-selection-details:has(.book-selection-list):not([hidden]) {
-    display: flex;
-    flex-direction: column;
-    /* 一覧の操作ボタンと全解除に、それぞれ最低1行分の高さを確保する。 */
-    min-block-size: 5.5rem;
-}
-
+/* 画面高の半分を目安に、開閉・全解除・確定・スキップとパネルの余白を除いた高さを一覧に使う。 */
 .onboarding-bottom-actions .book-selection-list {
-    min-block-size: 2.75rem;
-}
-
-.onboarding-bottom-actions .book-selection-clear {
-    flex-shrink: 0;
+    max-block-size: clamp(2.75rem, calc(50dvh - 14.25rem), min(16rem, 25dvh));
 }
 
 html:has(.book-selection-screen > .onboarding-bottom-actions > .book-selection-panel) {
@@ -57,10 +35,11 @@ html:has(.book-selection-screen > .onboarding-bottom-actions > .book-selection-p
 }
 
 /* 候補カードと操作領域を同時に収めにくい高さでは、ページ全体をスクロールできる配置にする。 */
-@media (max-height: 32rem) {
+@media (max-height: 22rem) {
     .onboarding-bottom-actions {
         position: static;
         max-block-size: none;
+        overflow: visible;
     }
 
     html:has(.book-selection-screen > .onboarding-bottom-actions > .book-selection-panel) {

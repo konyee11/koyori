@@ -520,9 +520,14 @@ test.describe("STEP 1", () => {
     registrationTest(
         "STEP 2の保存応答が失われた後、明示的な確定照会で再送せず受信画面へ進む",
         async ({ page, account, registration }) => {
+            await page.setViewportSize({ width: 390, height: 540 });
             await logIn(page, account);
             await registerStep1Books(page, registration.query, 1);
             await page.getByRole("button", { name: "紙縒りの朝", exact: true }).click();
+            const footer = page.getByRole("group", { name: "初回設定の操作" });
+            const disclosure = footer.getByRole("button", { name: "選択中の本（1冊）" });
+            await disclosure.click();
+            await expect(disclosure).toHaveAttribute("aria-expanded", "true");
             const [savedBook] = await registration.readSavedBooks();
             expect(savedBook.onboardingStatus).toBe("step2");
 
@@ -554,11 +559,21 @@ test.describe("STEP 1", () => {
                 },
             );
 
-            const save = page.getByRole("button", { name: "この1冊を登録してはじめる" });
+            const save = footer.getByRole("button", { name: "この1冊を登録してはじめる" });
             await save.click();
-            await expect(
-                page.getByText("初回設定の進捗を確認できませんでした。", { exact: true }),
-            ).toBeVisible();
+            const error = footer
+                .getByRole("alert")
+                .filter({ hasText: "処理結果を確認できませんでした。" });
+            const unconfirmed = footer.getByText("初回設定の進捗を確認できませんでした。", {
+                exact: true,
+            });
+            const recheck = footer.getByRole("button", { name: "進捗を再確認する" });
+            await expect(error).toBeInViewport({ ratio: 1 });
+            await expect(unconfirmed).toBeInViewport({ ratio: 1 });
+            await expect(recheck).toBeInViewport({ ratio: 1 });
+            await expect(recheck).toBeEnabled();
+            await expect(disclosure).toHaveAttribute("aria-expanded", "true");
+            await expect(footer.getByRole("list")).toBeInViewport();
             await expect(page).toHaveURL("/onboarding");
             await expect(save).toBeDisabled();
             await expect(
@@ -570,7 +585,7 @@ test.describe("STEP 1", () => {
             const expectedProfile = [{ recordId: savedBook.recordId, position: 1 }];
             expect(await registration.readProfileBooks()).toEqual(expectedProfile);
 
-            await page.getByRole("button", { name: "進捗を再確認する" }).click();
+            await recheck.click();
             await expect(page).toHaveURL("/receive");
             await expect(page.getByRole("heading", { name: "心に残った本を選ぶ" })).toHaveCount(0);
             await expect(page.getByRole("heading", { name: "手紙を受け取る" })).toBeVisible();
@@ -679,26 +694,27 @@ test.describe("STEP 1", () => {
     registrationTest(
         "STEP 1で本を選択せずにスキップすると通常画面へ進む",
         async ({ page, account, registration }) => {
-            await page.setViewportSize({ width: 390, height: 640 });
+            await page.setViewportSize({ width: 844, height: 390 });
             await page.emulateMedia({ colorScheme: "dark", reducedMotion: "reduce" });
             await logIn(page, account);
             await expect(page).toHaveURL("/onboarding");
             await expect(page.locator("html")).toHaveClass(/\bdark\b/);
             await expect(onboardingProgress(page, 1)).toBeVisible();
 
-            await expect(
-                page.getByRole("button", {
-                    name: "0冊をまとめて登録する",
-                }),
-            ).toBeDisabled();
+            await page.getByRole("textbox", { name: "書籍の検索語" }).fill(registration.query);
+            await page.getByRole("button", { name: "検索", exact: true }).click();
+            await expect(page.getByRole("list", { name: "検索結果" })).toBeVisible();
+            const footer = page.getByRole("group", { name: "初回設定の操作" });
+            const register = footer.getByRole("button", { name: "0冊をまとめて登録する" });
+            const skip = footer.getByRole("button", { name: "後で登録する（スキップ）" });
+            await expect(footer).toHaveCSS("position", "sticky");
+            await expect(register).toBeDisabled();
+            await expect(register).toBeInViewport({ ratio: 1 });
+            await expect(skip).toBeInViewport({ ratio: 1 });
 
             const saved = await registration.readSavedBooks();
             expect(saved).toHaveLength(0);
 
-            const skip = page
-                .getByRole("group", { name: "初回設定の操作" })
-                .getByRole("button", { name: "後で登録する（スキップ）" });
-            await expect(skip).toBeInViewport();
             await skip.click();
             await expect(page).toHaveURL("/receive");
 
