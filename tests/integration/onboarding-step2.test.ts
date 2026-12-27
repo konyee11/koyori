@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { and, asc, eq, inArray, sql } from "drizzle-orm";
-import { Client } from "pg";
+import { Client, type PoolClient } from "pg";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { user } from "@/db/auth-schema";
@@ -288,6 +288,11 @@ describe("STEP 2の保存・スキップの実PostgreSQL結合", () => {
         const [record] = await createRecords(userId, 1);
         const locker = createTestConnection();
         const transact = db.transaction.bind(db);
+        const pool = db.$client;
+        const acquired: PoolClient[] = [];
+        const released: PoolClient[] = [];
+        const onAcquire = (client: PoolClient) => acquired.push(client);
+        const onRelease = (_error: Error | undefined, client: PoolClient) => released.push(client);
         let pending: Promise<PromiseSettledResult<void>[]> | undefined;
         const spy = vi.spyOn(db, "transaction").mockImplementation((work, config) =>
             transact(async (tx) => {
@@ -302,8 +307,13 @@ describe("STEP 2の保存・スキップの実PostgreSQL結合", () => {
             await locker.query('SELECT id FROM "user" WHERE id = $1 FOR UPDATE NOWAIT', [userId]);
             const { rows } = await locker.query<{ pid: number }>("SELECT pg_backend_pid() AS pid");
 
+            // ロック保持側は独立接続なので、ここから観測するPool接続は保存Serviceのものだけ。
+            pool.on("acquire", onAcquire);
+            pool.on("release", onRelease);
             pending = Promise.allSettled([completeOnboardingStep2(userId, [record.id])]);
             await waitForUserLock(locker, rows[0].pid);
+            expect(acquired).toHaveLength(1);
+            expect(released).toHaveLength(0);
 
             if (changeStatus) {
                 // User行を先に取得する同期規約を守って、待機中に読了状態を変更する。
@@ -329,13 +339,26 @@ describe("STEP 2の保存・スキップの実PostgreSQL結合", () => {
                 ]);
                 await locker.query("ROLLBACK");
             }
+
+            // 別のPool接続による再実行成功ではなく、取得した接続そのものの返却を確認する。
+            expect(released).toHaveLength(1);
+            expect(released[0]).toBe(acquired[0]);
         } finally {
             spy.mockRestore();
             try {
                 // ロックを持つ接続を先に閉じる。未コミットならPostgreSQLがROLLBACKする。
                 await locker.end();
             } finally {
-                await pending;
+                try {
+                    await pending;
+                } finally {
+                    pool.off("acquire", onAcquire);
+                    pool.off("release", onRelease);
+                    // 返却漏れを検出した場合も、このテストが取得した未返却接続だけを破棄する。
+                    for (const client of acquired) {
+                        if (!released.includes(client)) client.release(true);
+                    }
+                }
             }
         }
 
@@ -345,7 +368,7 @@ describe("STEP 2の保存・スキップの実PostgreSQL結合", () => {
         ]);
 
         if (!changeStatus) {
-            // タイムアウト後も接続とトランザクションが正常に後始末され、再実行できる。
+            // 接続返却の検証とは別に、タイムアウト後の再実行が正常に成立するか確認する。
             await completeOnboardingStep2(userId, [record.id]);
             expect(await readProgress(userId)).toBe("completed");
             expect(await readProfiles(userId)).toEqual(expectedProfiles(userId, [record.id]));
