@@ -332,7 +332,11 @@ test.describe("STEP 1", () => {
                 .click();
 
             await expect(page).toHaveURL("/onboarding");
-            await expect(page.getByRole("heading", { name: "初回設定 STEP 2" })).toBeVisible();
+            await expect(page.getByRole("heading", { name: "心に残った本を選ぶ" })).toBeVisible();
+
+            await expect(
+                page.getByRole("button", { name: "紙縒りの朝", exact: true, pressed: false }),
+            ).toBeVisible();
 
             const saved = await registration.readSavedBooks();
             expect(saved).toHaveLength(1);
@@ -344,10 +348,10 @@ test.describe("STEP 1", () => {
 
             await page.reload();
             await expect(page).toHaveURL("/onboarding");
-            await expect(page.getByRole("heading", { name: "初回設定 STEP 2" })).toBeVisible();
+            await expect(page.getByRole("heading", { name: "心に残った本を選ぶ" })).toBeVisible();
             await page.goBack();
             await expect(page).toHaveURL(previousVisit);
-            await expect(page.getByRole("heading", { name: "初回設定 STEP 2" })).toBeVisible();
+            await expect(page.getByRole("heading", { name: "心に残った本を選ぶ" })).toBeVisible();
             await expect(page.getByRole("heading", { name: "初回設定 STEP 1" })).toHaveCount(0);
         },
     );
@@ -441,7 +445,7 @@ bfcacheTest.describe("STEP 1のBFCache", () => {
     bfcacheTest.use({ onboardingStatus: "step1" });
 
     for (const { progress, path, heading } of [
-        { progress: "step2", path: "/onboarding?visit=bfcache", heading: "初回設定 STEP 2" },
+        { progress: "step2", path: "/onboarding?visit=bfcache", heading: "心に残った本を選ぶ" },
         { progress: "completed", path: "/receive", heading: "手紙を受け取る" },
     ] as const) {
         bfcacheTest(
@@ -520,14 +524,14 @@ test.describe("STEP 2", () => {
     test("未完了の通常画面アクセスをSTEP 2へ戻す", async ({ page, account }) => {
         await logIn(page, account);
         await expect(page).toHaveURL("/onboarding");
-        await expect(page.getByRole("heading", { name: "初回設定 STEP 2" })).toBeVisible();
+        await expect(page.getByRole("heading", { name: "心に残った本を選ぶ" })).toBeVisible();
         await page.goto("/receive");
         await expect(page).toHaveURL("/onboarding");
         await page.goto("/books/search");
         await expect(page).toHaveURL("/onboarding");
         await page.goto(`/library/${randomUUID()}`);
         await expect(page).toHaveURL("/onboarding");
-        await expect(page.getByRole("heading", { name: "初回設定 STEP 2" })).toBeVisible();
+        await expect(page.getByRole("heading", { name: "心に残った本を選ぶ" })).toBeVisible();
         await expect(page.getByRole("button", { name: "後で登録する（スキップ）" })).toHaveCount(0);
     });
 });
