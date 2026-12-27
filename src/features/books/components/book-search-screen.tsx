@@ -20,6 +20,8 @@ import type { BookSearchEntry } from "@/features/books/types.ts";
 import { registerBooksAsFinishedAction } from "@/features/books/actions/register-books-as-finished.ts";
 import { registerOnboardingStep1BooksAction } from "@/features/onboarding/actions/register-step1-books.ts";
 import { skipOnboardingStep1Action } from "@/features/onboarding/actions/skip-step1.ts";
+import { OnboardingBottomActions } from "@/features/onboarding/components/onboarding-bottom-actions.tsx";
+import { OnboardingProgress } from "@/features/onboarding/components/onboarding-progress.tsx";
 import { SkipStep1Button } from "@/features/onboarding/components/skip-step1-button.tsx";
 import { getOnboardingStatusAction } from "@/features/onboarding/actions/get-onboarding-status.ts";
 
@@ -327,10 +329,41 @@ function BookSearchSession({ mode }: Required<BookSearchScreenProps>) {
         return () => setIsBlocked(false);
     }, [hasUnsavedSelection, setIsBlocked]);
 
+    const registrationPanel =
+        registeredCount === null ? (
+            <BookSelectionPanel
+                panelRef={registrationPanelRef}
+                selectedBooks={selectedBooks}
+                onRemove={(volumeId) => {
+                    if (activeOperation.current) return;
+                    removeSelection(volumeId);
+                    setRegistrationError(null);
+                }}
+                onClear={() => {
+                    if (activeOperation.current) return;
+                    clearSelection();
+                    setRegistrationError(null);
+                }}
+                registrationError={registrationError}
+                isSubmitting={isSubmitting}
+                unconfirmedVolumeIds={unconfirmedVolumeIds}
+                onRegister={handleRegister}
+                isRegistrationDisabled={isRegistrationDisabled}
+                isInteractionDisabled={isOperationPending}
+            />
+        ) : (
+            <BookRegistrationSuccessPanel
+                panelRef={registrationPanelRef}
+                registeredCount={registeredCount}
+                onClose={() => switchRegistrationPanel(null)}
+            />
+        );
+
     return (
         <div className="book-selection-screen mx-auto flex w-full min-w-0 max-w-(--container-reading) flex-1 flex-col gap-5 px-4 py-6 sm:gap-6 sm:px-6 sm:py-10">
+            {mode === "onboarding" && <OnboardingProgress step={1} />}
             <h1 className="font-heading text-(length:--text-page-title-mobile) leading-(--leading-heading) tracking-(--tracking-heading) sm:text-(length:--text-page-title)">
-                読了本を登録する
+                {mode === "onboarding" ? "読み終わった本を登録" : "読了本を登録する"}
             </h1>
 
             <BookSearchForm
@@ -429,35 +462,6 @@ function BookSearchSession({ mode }: Required<BookSearchScreenProps>) {
                 </InlineNotice>
             )}
 
-            {registeredCount === null ? (
-                <BookSelectionPanel
-                    panelRef={registrationPanelRef}
-                    selectedBooks={selectedBooks}
-                    onRemove={(volumeId) => {
-                        if (activeOperation.current) return;
-                        removeSelection(volumeId);
-                        setRegistrationError(null);
-                    }}
-                    onClear={() => {
-                        if (activeOperation.current) return;
-                        clearSelection();
-                        setRegistrationError(null);
-                    }}
-                    registrationError={registrationError}
-                    isSubmitting={isSubmitting}
-                    unconfirmedVolumeIds={unconfirmedVolumeIds}
-                    onRegister={handleRegister}
-                    isRegistrationDisabled={isRegistrationDisabled}
-                    isInteractionDisabled={isOperationPending}
-                />
-            ) : (
-                <BookRegistrationSuccessPanel
-                    panelRef={registrationPanelRef}
-                    registeredCount={registeredCount}
-                    onClose={() => switchRegistrationPanel(null)}
-                />
-            )}
-
             {mode === "onboarding" && isOnboardingStatusUnconfirmed && (
                 <InlineNotice
                     variant="error"
@@ -476,13 +480,18 @@ function BookSearchSession({ mode }: Required<BookSearchScreenProps>) {
                 </InlineNotice>
             )}
 
-            {mode === "onboarding" && (
-                <SkipStep1Button
-                    onSkip={handleSkip}
-                    disabled={isOperationPending || isOnboardingStatusUnconfirmed}
-                    isSkipping={pending === "skip"}
-                    errorMessage={skipError}
-                />
+            {mode === "onboarding" ? (
+                <OnboardingBottomActions>
+                    {registrationPanel}
+                    <SkipStep1Button
+                        onSkip={handleSkip}
+                        disabled={isOperationPending || isOnboardingStatusUnconfirmed}
+                        isSkipping={pending === "skip"}
+                        errorMessage={skipError}
+                    />
+                </OnboardingBottomActions>
+            ) : (
+                registrationPanel
             )}
         </div>
     );

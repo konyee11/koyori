@@ -1,0 +1,24 @@
+.book-selection-screen:has(> .onboarding-bottom-actions) {
+    padding-block: 0.75rem 0.25rem;
+}
+
+.onboarding-bottom-actions {
+    position: sticky;
+    bottom: env(safe-area-inset-bottom, 0px);
+    z-index: 20;
+    margin-block-end: env(safe-area-inset-bottom, 0px);
+}
+
+/* 選択パネルとスキップを1つの固定領域として扱う。通常書籍検索の配置には適用しない。 */
+.onboarding-bottom-actions > .book-selection-panel {
+    position: static;
+}
+
+html:has(.book-selection-screen > .onboarding-bottom-actions > .book-selection-panel) {
+    --onboarding-actions-height: 11rem;
+
+    scroll-padding-bottom: min(
+        85dvh,
+        calc(var(--onboarding-actions-height) + env(safe-area-inset-bottom, 0px) + 0.5rem)
+    );
+}

@@ -36,13 +36,7 @@ export default async function OnboardingPage() {
     }
 
     if (onboardingStatus === "step1") {
-        return (
-            <>
-                <h1 className="text-xl font-medium">初回設定 STEP 1</h1>
-                <p>読み終わった本を登録しましょう</p>
-                <BookSearchScreen mode="onboarding" />
-            </>
-        );
+        return <BookSearchScreen mode="onboarding" />;
     }
 
     const step2ReadingRecords = await getStep2ReadingRecords(session.user.id);

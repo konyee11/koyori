@@ -21,12 +21,14 @@ export function SkipStep1Button({
             <Button
                 type="button"
                 variant="ghost"
+                className="font-normal text-muted-foreground"
+                aria-label={isSkipping ? undefined : "後で登録する（スキップ）"}
                 onClick={onSkip}
                 disabled={disabled}
                 loading={isSkipping}
                 loadingLabel="スキップしています..."
             >
-                後で登録する（スキップ）
+                後で登録する
             </Button>
 
             {errorMessage && (

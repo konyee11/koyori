@@ -1,6 +1,8 @@
 "use client";
 
 import { CheckIcon, RefreshCwIcon } from "lucide-react";
+import { OnboardingBottomActions } from "./onboarding-bottom-actions";
+import { OnboardingProgress } from "./onboarding-progress";
 import { SelectedBooksPanel } from "@/features/books/components/selected-books-panel.tsx";
 import { BOOK_API_REQUEST_LIMIT } from "@/features/books/limits.ts";
 import type { GetBooksForDisplayResult } from "@/features/books/services/get-books-for-display.ts";
@@ -326,6 +328,7 @@ function Step2BookSelectionSession({
 
     return (
         <div className="book-selection-screen mx-auto flex w-full min-w-0 max-w-(--container-reading) flex-1 flex-col gap-5 px-4 py-6 sm:gap-6 sm:px-6 sm:py-10">
+            <OnboardingProgress step={2} />
             <h1 className="font-heading text-(length:--text-page-title-mobile) leading-(--leading-heading) tracking-(--tracking-heading) sm:text-(length:--text-page-title)">
                 心に残った本を選ぶ
             </h1>
@@ -392,75 +395,78 @@ function Step2BookSelectionSession({
                 </ul>
             )}
 
-            <SelectedBooksPanel
-                panelRef={panelRef}
-                books={selectedBooks.map(({ readingRecordId, book }) => ({
-                    id: readingRecordId,
-                    title: bookTitles.get(readingRecordId) ?? "書誌情報未取得の本",
-                    authors: book?.authors ?? [],
-                    thumbnailUrl: book?.thumbnailUrl ?? null,
-                }))}
-                onRemove={removeSelection}
-                onClear={clearSelection}
-                notices={
-                    <>
-                        {operationError && (
-                            <InlineNotice
-                                variant="error"
-                                heading={operationError}
-                                role="alert"
-                                compact
-                            />
-                        )}
-                        {isUnconfirmed && (
-                            <InlineNotice
-                                variant="warning"
-                                heading="初回設定の進捗を確認できませんでした。"
-                                role="status"
-                                compact
-                            >
-                                <div className="flex flex-wrap items-center justify-between gap-2">
-                                    <p>保存やスキップを行う前に、進捗を再確認してください。</p>
-                                    <Button
-                                        ref={recheckButtonRef}
-                                        type="button"
-                                        variant="outline"
-                                        size="sm"
-                                        onClick={() => void runOperation("recheck")}
-                                        disabled={isPending}
-                                        loading={pending === "recheck"}
-                                        loadingLabel="進捗を確認しています..."
-                                    >
-                                        進捗を再確認する
-                                    </Button>
-                                </div>
-                            </InlineNotice>
-                        )}
-                    </>
-                }
-                limitMessage={
-                    isSelectionFull
-                        ? `選択できる本は${BOOK_SELECTION_LIMIT}冊までです。`
-                        : undefined
-                }
-                confirmLabel={`この${selectedBooks.length}冊を登録してはじめる`}
-                onConfirm={handleSave}
-                isConfirmDisabled={isUpdateBlocked || selectedBooks.length === 0}
-                isConfirmLoading={isSaving}
-                confirmLoadingLabel="選択した本を保存しています..."
-                isInteractionDisabled={isPending}
-            />
+            <OnboardingBottomActions>
+                <SelectedBooksPanel
+                    panelRef={panelRef}
+                    books={selectedBooks.map(({ readingRecordId, book }) => ({
+                        id: readingRecordId,
+                        title: bookTitles.get(readingRecordId) ?? "書誌情報未取得の本",
+                        authors: book?.authors ?? [],
+                        thumbnailUrl: book?.thumbnailUrl ?? null,
+                    }))}
+                    onRemove={removeSelection}
+                    onClear={clearSelection}
+                    notices={
+                        <>
+                            {operationError && (
+                                <InlineNotice
+                                    variant="error"
+                                    heading={operationError}
+                                    role="alert"
+                                    compact
+                                />
+                            )}
+                            {isUnconfirmed && (
+                                <InlineNotice
+                                    variant="warning"
+                                    heading="初回設定の進捗を確認できませんでした。"
+                                    role="status"
+                                    compact
+                                >
+                                    <div className="flex flex-wrap items-center justify-between gap-2">
+                                        <p>保存やスキップを行う前に、進捗を再確認してください。</p>
+                                        <Button
+                                            ref={recheckButtonRef}
+                                            type="button"
+                                            variant="outline"
+                                            size="sm"
+                                            onClick={() => void runOperation("recheck")}
+                                            disabled={isPending}
+                                            loading={pending === "recheck"}
+                                            loadingLabel="進捗を確認しています..."
+                                        >
+                                            進捗を再確認する
+                                        </Button>
+                                    </div>
+                                </InlineNotice>
+                            )}
+                        </>
+                    }
+                    limitMessage={
+                        isSelectionFull
+                            ? `選択できる本は${BOOK_SELECTION_LIMIT}冊までです。`
+                            : undefined
+                    }
+                    confirmLabel={`この${selectedBooks.length}冊を登録してはじめる`}
+                    onConfirm={handleSave}
+                    isConfirmDisabled={isUpdateBlocked || selectedBooks.length === 0}
+                    isConfirmLoading={isSaving}
+                    confirmLoadingLabel="選択した本を保存しています..."
+                    isInteractionDisabled={isPending}
+                />
 
-            <Button
-                type="button"
-                variant="ghost"
-                onClick={handleSkip}
-                disabled={isUpdateBlocked}
-                loading={isSkipping}
-                loadingLabel="スキップしています..."
-            >
-                後で設定する
-            </Button>
+                <Button
+                    type="button"
+                    variant="ghost"
+                    onClick={handleSkip}
+                    className="mx-auto font-normal text-muted-foreground"
+                    disabled={isUpdateBlocked}
+                    loading={isSkipping}
+                    loadingLabel="スキップしています..."
+                >
+                    後で設定する
+                </Button>
+            </OnboardingBottomActions>
         </div>
     );
 }

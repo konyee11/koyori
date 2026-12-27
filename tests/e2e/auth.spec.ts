@@ -253,6 +253,12 @@ async function selectMorningBook(page: Page, query: string) {
     await expect(morning).toHaveAttribute("aria-pressed", "true");
 }
 
+function onboardingProgress(page: Page, step: 1 | 2) {
+    return page
+        .getByRole("progressbar", { name: "初回設定の進捗" })
+        .and(page.locator(`[aria-valuenow="${step}"]`));
+}
+
 async function registerStep1Books(page: Page, query: string, count: 1 | 2) {
     await selectMorningBook(page, query);
     if (count === 2) {
@@ -263,6 +269,7 @@ async function registerStep1Books(page: Page, query: string, count: 1 | 2) {
     }
     await page.getByRole("button", { name: `${count}冊をまとめて登録する` }).click();
     await expect(page.getByRole("heading", { name: "心に残った本を選ぶ" })).toBeVisible();
+    await expect(onboardingProgress(page, 2)).toHaveText("STEP 2 / 2");
 }
 
 // ストリーミング中の非表示DOMやActivityで保持された本棚のタブを対象にしない。
@@ -313,7 +320,7 @@ test.describe("STEP 1", () => {
         async ({ page, account, registration }) => {
             await logIn(page, account);
             await expect(page).toHaveURL("/onboarding");
-            await expect(page.getByRole("heading", { name: "初回設定 STEP 1" })).toBeVisible();
+            await expect(onboardingProgress(page, 1)).toHaveText("STEP 1 / 2");
             await page.goto("/receive");
             await expect(page).toHaveURL("/onboarding");
             await page.goto("/books/search");
@@ -326,14 +333,19 @@ test.describe("STEP 1", () => {
             expect(await registration.readSavedBooks()).toEqual([]);
 
             await page.reload();
-            await expect(page.getByRole("heading", { name: "初回設定 STEP 1" })).toBeVisible();
+            await expect(onboardingProgress(page, 1)).toBeVisible();
             await expect(
                 page.getByRole("button", { name: "0冊をまとめて登録する" }),
             ).toBeDisabled();
             await expect(page.getByRole("textbox", { name: "書籍の検索語" })).toHaveValue("");
 
             await selectMorningBook(page, registration.query);
-            await page.getByRole("button", { name: "後で登録する（スキップ）" }).click();
+            const footer = page.getByRole("group", { name: "初回設定の操作" });
+            const skip = footer.getByRole("button", { name: "後で登録する（スキップ）" });
+            await expect(footer).toHaveCSS("position", "sticky");
+            await expect(footer.getByRole("region", { name: "選択中の本" })).toBeVisible();
+            await expect(skip).toBeInViewport();
+            await skip.press("Enter");
             await expect(page).toHaveURL("/receive");
             await expect(page.getByRole("heading", { name: "手紙を受け取る" })).toBeVisible();
             expect(await account.readOnboardingStatus()).toBe("completed");
@@ -350,12 +362,12 @@ test.describe("STEP 1", () => {
         async ({ page, browser, baseURL, account, registration }) => {
             await logIn(page, account);
             await expect(page).toHaveURL("/onboarding");
-            await expect(page.getByRole("heading", { name: "初回設定 STEP 1" })).toBeVisible();
+            await expect(onboardingProgress(page, 1)).toBeVisible();
 
             // 登録前のSTEP 1を履歴に残し、ブラウザの「戻る」でも最新進捗になることを確認する。
             const previousVisit = "/onboarding?visit=previous";
             await page.goto(previousVisit);
-            await expect(page.getByRole("heading", { name: "初回設定 STEP 1" })).toBeVisible();
+            await expect(onboardingProgress(page, 1)).toBeVisible();
             await page.goto("/onboarding");
             await registerStep1Books(page, registration.query, 2);
 
@@ -386,13 +398,13 @@ test.describe("STEP 1", () => {
             await page.goBack();
             await expect(page).toHaveURL(previousVisit);
             await expect(page.getByRole("heading", { name: "心に残った本を選ぶ" })).toBeVisible();
-            await expect(page.getByRole("heading", { name: "初回設定 STEP 1" })).toHaveCount(0);
+            await expect(onboardingProgress(page, 1)).toHaveCount(0);
 
             await morning.click();
             await expect(morning).toHaveAttribute("aria-pressed", "true");
             const secondDevice = await browser.newContext({
                 baseURL,
-                viewport: { width: 390, height: 844 },
+                viewport: { width: 390, height: 540 },
                 colorScheme: "dark",
                 reducedMotion: "reduce",
                 extraHTTPHeaders: { "x-forwarded-for": account.clientIp },
@@ -405,6 +417,7 @@ test.describe("STEP 1", () => {
                 await expect(
                     resumed.getByRole("heading", { name: "心に残った本を選ぶ" }),
                 ).toBeVisible();
+                await expect(onboardingProgress(resumed, 2)).toHaveText("STEP 2 / 2");
                 const resumedMorning = resumed.getByRole("button", {
                     name: "紙縒りの朝",
                     exact: true,
@@ -423,6 +436,45 @@ test.describe("STEP 1", () => {
                 await resumed.keyboard.press("Space");
                 await expect(resumedEvening).toHaveAttribute("aria-pressed", "true");
                 await resumedMorning.click();
+
+                const footer = resumed.getByRole("group", { name: "初回設定の操作" });
+                const disclosure = footer.getByRole("button", { name: "選択中の本（2冊）" });
+                const skip = footer.getByRole("button", { name: "後で設定する", exact: true });
+                await disclosure.press("Space");
+                await expect(disclosure).toHaveAttribute("aria-expanded", "true");
+                const selectionList = footer.getByRole("list");
+                expect(
+                    await selectionList.evaluate((list) => list.scrollHeight > list.clientHeight),
+                ).toBe(true);
+                await selectionList.hover();
+                await resumed.mouse.wheel(0, 160);
+                await expect
+                    .poll(() => selectionList.evaluate((list) => list.scrollTop))
+                    .toBeGreaterThan(0);
+                await expect(skip).toBeInViewport();
+
+                // 展開中に候補へTabで戻っても、フォーカスが固定領域に隠れない。
+                await disclosure.focus();
+                await resumed.keyboard.press("Shift+Tab");
+                const lastCandidate = resumed
+                    .getByRole("button", { name: /^紙縒りの(朝|夕べ)$/ })
+                    .last();
+                await expect(lastCandidate).toBeFocused();
+                await expect
+                    .poll(() =>
+                        lastCandidate.evaluate((button) => {
+                            const actions = document.querySelector(".onboarding-bottom-actions");
+                            return Boolean(
+                                actions &&
+                                button.matches(":focus-visible") &&
+                                button.getBoundingClientRect().bottom <=
+                                    actions.getBoundingClientRect().top,
+                            );
+                        }),
+                    )
+                    .toBe(true);
+                await disclosure.press("Space");
+                await expect(disclosure).toHaveAttribute("aria-expanded", "false");
                 await resumed.getByRole("button", { name: "この2冊を登録してはじめる" }).click();
                 await expect(resumed).toHaveURL("/receive");
                 await expect(
@@ -544,7 +596,10 @@ test.describe("STEP 1", () => {
                 await expect(removalButtons.nth(1)).toHaveAccessibleName("紙縒りの朝の選択を解除");
                 expect(await account.bookRequestCount()).toBe(quotaBefore + 1);
 
-                await page.getByRole("button", { name: "後で設定する", exact: true }).click();
+                const footer = page.getByRole("group", { name: "初回設定の操作" });
+                const skip = footer.getByRole("button", { name: "後で設定する", exact: true });
+                await expect(skip).toBeInViewport();
+                await skip.click();
                 await expect(page).toHaveURL("/receive");
                 await expect(page.getByRole("heading", { name: "手紙を受け取る" })).toBeVisible();
                 expect(await account.readOnboardingStatus()).toBe("completed");
@@ -570,7 +625,7 @@ test.describe("STEP 1", () => {
             await expect(otherTab).toHaveURL("/receive");
             await otherTab.close();
 
-            await expect(page.getByRole("heading", { name: "初回設定 STEP 1" })).toBeVisible();
+            await expect(onboardingProgress(page, 1)).toBeVisible();
             await page.getByRole("button", { name: "1冊をまとめて登録する" }).click();
             await expect(page).toHaveURL("/receive");
             await expect(page.getByRole("heading", { name: "手紙を受け取る" })).toBeVisible();
@@ -584,7 +639,7 @@ test.describe("STEP 1", () => {
         account,
     }) => {
         await logIn(page, account);
-        await expect(page.getByRole("heading", { name: "初回設定 STEP 1" })).toBeVisible();
+        await expect(onboardingProgress(page, 1)).toBeVisible();
         expect(await account.expireSessions()).toBe(1);
 
         await page.getByRole("button", { name: "後で登録する（スキップ）" }).click();
@@ -594,15 +649,18 @@ test.describe("STEP 1", () => {
 
         await logIn(page, account);
         await expect(page).toHaveURL("/onboarding");
-        await expect(page.getByRole("heading", { name: "初回設定 STEP 1" })).toBeVisible();
+        await expect(onboardingProgress(page, 1)).toBeVisible();
     });
 
     registrationTest(
         "STEP 1で本を選択せずにスキップすると通常画面へ進む",
         async ({ page, account, registration }) => {
+            await page.setViewportSize({ width: 390, height: 640 });
+            await page.emulateMedia({ colorScheme: "dark", reducedMotion: "reduce" });
             await logIn(page, account);
             await expect(page).toHaveURL("/onboarding");
-            await expect(page.getByRole("heading", { name: "初回設定 STEP 1" })).toBeVisible();
+            await expect(page.locator("html")).toHaveClass(/\bdark\b/);
+            await expect(onboardingProgress(page, 1)).toBeVisible();
 
             await expect(
                 page.getByRole("button", {
@@ -613,7 +671,11 @@ test.describe("STEP 1", () => {
             const saved = await registration.readSavedBooks();
             expect(saved).toHaveLength(0);
 
-            await page.getByRole("button", { name: "後で登録する（スキップ）" }).click();
+            const skip = page
+                .getByRole("group", { name: "初回設定の操作" })
+                .getByRole("button", { name: "後で登録する（スキップ）" });
+            await expect(skip).toBeInViewport();
+            await skip.click();
             await expect(page).toHaveURL("/receive");
 
             expect(await account.readOnboardingStatus()).toBe("completed");
@@ -672,7 +734,7 @@ bfcacheTest.describe("STEP 1のBFCache", () => {
                 await logIn(page, account);
                 await expect(page).toHaveURL("/onboarding");
                 await page.goto(previousVisit);
-                await expect(page.getByRole("heading", { name: "初回設定 STEP 1" })).toBeVisible();
+                await expect(onboardingProgress(page, 1)).toBeVisible();
                 const selection = page.getByRole("button", { name: "選択中の本（0冊）" });
                 await selection.click();
                 await expect(selection).toHaveAttribute("aria-expanded", "true");
@@ -708,7 +770,7 @@ bfcacheTest.describe("STEP 1のBFCache", () => {
                 await expect.poll(() => documentRequests).toEqual(["GET"]);
                 await expect(page).toHaveURL(path);
                 await expect(page.getByRole("heading", { name: heading })).toBeVisible();
-                await expect(page.getByRole("heading", { name: "初回設定 STEP 1" })).toHaveCount(0);
+                await expect(onboardingProgress(page, 1)).toHaveCount(0);
 
                 await testInfo.attach("pageshow.persisted", {
                     body: (await readPageshowEvents()) ?? "[]",
@@ -941,6 +1003,8 @@ for (const layout of [
             await logIn(page, account);
             await expect(page).toHaveURL("/receive");
             await page.goto("/books/search");
+            await expect(page.getByRole("progressbar", { name: "初回設定の進捗" })).toHaveCount(0);
+            await expect(page.getByRole("group", { name: "初回設定の操作" })).toHaveCount(0);
             await expect(page.locator("html")).toHaveClass(
                 new RegExp(`\\b${layout.colorScheme}\\b`),
             );
