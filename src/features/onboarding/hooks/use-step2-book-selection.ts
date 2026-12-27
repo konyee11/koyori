@@ -5,37 +5,37 @@ import { useState } from "react";
 
 export const BOOK_SELECTION_LIMIT = 10;
 
-export function useStep2BookSelection() {
-    const [selectedBooks, setSelectedBooks] = useState<Step2BookCandidate[]>([]);
+export function useStep2BookSelection(books: Step2BookCandidate[]) {
+    const [selectedIds, setSelectedIds] = useState<string[]>([]);
+    const booksById = new Map(books.map((book) => [book.readingRecordId, book]));
+    // 再取得後もIDの順序を保ち、現在の候補から最新の書誌を引く。
+    const selectedBooks = selectedIds.flatMap((id) => booksById.get(id) ?? []);
 
-    function toggleSelection(book: Step2BookCandidate) {
-        setSelectedBooks((previous) => {
-            if (previous.some((selected) => selected.readingRecordId === book.readingRecordId)) {
-                return previous.filter(
-                    (selected) => selected.readingRecordId !== book.readingRecordId,
-                );
+    function toggleSelection(readingRecordId: string) {
+        setSelectedIds((previous) => {
+            const current = previous.filter((id) => booksById.has(id));
+            if (current.includes(readingRecordId)) {
+                return current.filter((id) => id !== readingRecordId);
             }
 
-            if (previous.length >= BOOK_SELECTION_LIMIT) {
+            if (!booksById.has(readingRecordId) || current.length >= BOOK_SELECTION_LIMIT) {
                 return previous;
             }
 
-            return [...previous, book];
+            return [...current, readingRecordId];
         });
     }
 
     function removeSelection(readingRecordId: string) {
-        setSelectedBooks((previous) =>
-            previous.filter((book) => book.readingRecordId !== readingRecordId),
-        );
+        setSelectedIds((previous) => previous.filter((id) => id !== readingRecordId));
     }
 
     function clearSelection() {
-        setSelectedBooks([]);
+        setSelectedIds([]);
     }
 
     function isSelected(readingRecordId: string) {
-        return selectedBooks.some((book) => book.readingRecordId === readingRecordId);
+        return selectedIds.includes(readingRecordId);
     }
 
     return {

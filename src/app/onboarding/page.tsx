@@ -8,6 +8,9 @@ import { Step2BookSelectionScreen } from "@/features/onboarding/components/step2
 import { getStep2ReadingRecords } from "@/features/onboarding/services/get-step2-reading-records.ts";
 import { getBooksForDisplay } from "@/features/books/services/get-books-for-display.ts";
 import { Step2BookCandidate } from "@/features/onboarding/types.ts";
+import { completeOnboardingStep2Action } from "@/features/onboarding/actions/complete-step2.ts";
+import { skipOnboardingStep2Action } from "@/features/onboarding/actions/skip-step2.ts";
+import { getOnboardingStatusAction } from "@/features/onboarding/actions/get-onboarding-status.ts";
 import { connection } from "next/server";
 
 export const instant = false;
@@ -59,5 +62,13 @@ export default async function OnboardingPage() {
                 : null,
     }));
 
-    return <Step2BookSelectionScreen books={step2BookCandidates} />;
+    return (
+        <Step2BookSelectionScreen
+            books={step2BookCandidates}
+            bookFetchStatus={result.status}
+            completeOnboardingStep2Action={completeOnboardingStep2Action}
+            skipOnboardingStep2Action={skipOnboardingStep2Action}
+            getOnboardingStatusAction={getOnboardingStatusAction}
+        />
+    );
 }

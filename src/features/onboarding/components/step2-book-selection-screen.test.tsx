@@ -1,8 +1,55 @@
-import { render, screen, within } from "@testing-library/react";
+import { act, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it } from "vitest";
+import { Activity, type ComponentProps } from "react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Step2BookCandidate } from "@/features/onboarding/types.ts";
 import { Step2BookSelectionScreen } from "./step2-book-selection-screen";
+
+type Step2Props = ComponentProps<typeof Step2BookSelectionScreen>;
+type UpdateResult = Awaited<ReturnType<Step2Props["completeOnboardingStep2Action"]>>;
+type ProgressResult = Awaited<ReturnType<Step2Props["getOnboardingStatusAction"]>>;
+const save = vi.fn<Step2Props["completeOnboardingStep2Action"]>();
+const skip = vi.fn<Step2Props["skipOnboardingStep2Action"]>();
+const getProgress = vi.fn<Step2Props["getOnboardingStatusAction"]>();
+const { refresh } = vi.hoisted(() => ({ refresh: vi.fn() }));
+vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh }) }));
+
+const updateSucceeded: UpdateResult = { success: true, data: null };
+const progressUnconfirmed: ProgressResult = {
+    success: false,
+    error: { code: "INTERNAL_ERROR", message: "初回設定の進捗を取得できませんでした。" },
+};
+
+beforeEach(() => vi.resetAllMocks());
+afterEach(() => vi.unstubAllGlobals());
+
+function step2Screen(
+    books: Step2BookCandidate[],
+    bookFetchStatus: Step2Props["bookFetchStatus"] = "completed",
+) {
+    return (
+        <Step2BookSelectionScreen
+            books={books}
+            bookFetchStatus={bookFetchStatus}
+            completeOnboardingStep2Action={save}
+            skipOnboardingStep2Action={skip}
+            getOnboardingStatusAction={getProgress}
+        />
+    );
+}
+
+function mockLocationReplace() {
+    const replace = vi.fn<Location["replace"]>();
+    vi.stubGlobal(
+        "window",
+        new Proxy(window, {
+            get(target, key) {
+                return key === "location" ? { replace } : Reflect.get(target, key, target);
+            },
+        }),
+    );
+    return replace;
+}
 
 function createCandidate(number: number): Step2BookCandidate {
     const googleVolumeId = `volume-${number}`;
@@ -33,10 +80,18 @@ function removalLabels() {
         .map((row) => within(row).getByRole("button").getAttribute("aria-label"));
 }
 
+function saveButton(count = 1) {
+    return selectionPanel().getByRole("button", { name: `この${count}冊を登録してはじめる` });
+}
+
+function skipButton() {
+    return screen.getByRole("button", { name: "後で設定する" });
+}
+
 describe("オンボーディングSTEP 2の選択パネル", () => {
     it("開閉しても選択順を保持し、個別解除した本の再選択は末尾に追加する", async () => {
         const user = userEvent.setup();
-        render(<Step2BookSelectionScreen books={[createCandidate(1), createCandidate(2)]} />);
+        render(step2Screen([createCandidate(1), createCandidate(2)]));
 
         const first = screen.getByRole("button", { name: "本 1" });
         const second = screen.getByRole("button", { name: "本 2" });
@@ -48,7 +103,7 @@ describe("オンボーディングSTEP 2の選択パネル", () => {
         await user.click(first);
         expect(first).toHaveAttribute("aria-pressed", "true");
         expect(second).toHaveAttribute("aria-pressed", "true");
-        expect(panel.getByRole("button", { name: "この2冊を登録してはじめる" })).toBeDisabled();
+        expect(saveButton(2)).toBeEnabled();
 
         const disclosure = panel.getByRole("button", { name: "選択中の本（2冊）" });
         expect(disclosure).toHaveAttribute("aria-expanded", "false");
@@ -69,7 +124,7 @@ describe("オンボーディングSTEP 2の選択パネル", () => {
     it("10冊では未選択の本だけを無効にし、候補からの解除とパネルでの全解除ができる", async () => {
         const user = userEvent.setup();
         const books = Array.from({ length: 11 }, (_, index) => createCandidate(index + 1));
-        render(<Step2BookSelectionScreen books={books} />);
+        render(step2Screen(books));
 
         const first = screen.getByRole("button", { name: "本 1" });
         const eleventh = screen.getByRole("button", { name: "本 11" });
@@ -110,7 +165,7 @@ describe("オンボーディングSTEP 2の選択パネル", () => {
         const user = userEvent.setup();
         const available = createCandidate(1);
         const missing = { ...available, readingRecordId: "record-2", book: null };
-        render(<Step2BookSelectionScreen books={[available, missing]} />);
+        render(step2Screen([available, missing]));
 
         const first = screen.getByRole("button", { name: "本 1" });
         const fallback = screen.getByRole("button", { name: "書誌情報未取得の本 2" });
@@ -132,11 +187,277 @@ describe("オンボーディングSTEP 2の選択パネル", () => {
     });
 
     it("読了本が0冊のときは空状態を表示し、確定操作を提供しない", () => {
-        render(<Step2BookSelectionScreen books={[]} />);
+        render(step2Screen([]));
 
         expect(screen.getByText("読み終わった本はありません")).toBeVisible();
         expect(
             selectionPanel().getByRole("button", { name: "この0冊を登録してはじめる" }),
         ).toBeDisabled();
+        expect(skipButton()).toBeEnabled();
+    });
+});
+
+describe("オンボーディングSTEP 2の保存・スキップ", () => {
+    it.each(["保存", "スキップ"] as const)(
+        "%sの連打と相互の割り込みを防ぎ、確定後は受信画面へ遷移する",
+        async (operation) => {
+            const user = userEvent.setup();
+            const response = Promise.withResolvers<UpdateResult>();
+            const isSave = operation === "保存";
+            const action = isSave ? save : skip;
+            action.mockReturnValueOnce(response.promise);
+            const replace = mockLocationReplace();
+            render(step2Screen([createCandidate(1), createCandidate(2)]));
+
+            await user.click(screen.getByRole("button", { name: "本 2" }));
+            await user.click(screen.getByRole("button", { name: "本 1" }));
+            const register = saveButton(2);
+            const defer = skipButton();
+            const active = isSave ? register : defer;
+            act(() => {
+                active.click();
+                active.click();
+                (isSave ? defer : register).click();
+            });
+
+            expect(action).toHaveBeenCalledOnce();
+            if (isSave) {
+                expect(save).toHaveBeenCalledWith(["record-2", "record-1"]);
+                expect(skip).not.toHaveBeenCalled();
+            } else {
+                expect(save).not.toHaveBeenCalled();
+            }
+            expect(active).toHaveAttribute("aria-busy", "true");
+            expect(isSave ? defer : register).toBeDisabled();
+            expect(screen.getByRole("button", { name: "本 1" })).toBeDisabled();
+            expect(replace).not.toHaveBeenCalled();
+
+            await act(async () => response.resolve(updateSucceeded));
+            expect(replace).toHaveBeenCalledExactlyOnceWith("/receive");
+            expect(getProgress).not.toHaveBeenCalled();
+            expect(register).toBeDisabled();
+            expect(defer).toBeDisabled();
+            if (!isSave) expect(saveButton(0)).toBeDisabled();
+        },
+    );
+
+    it("保存が明示的に拒否された場合は理由を表示し、選択を保持する", async () => {
+        save.mockResolvedValueOnce({
+            success: false,
+            error: { code: "NOT_FOUND", message: "対象の読書記録が見つかりません。" },
+        });
+        const replace = mockLocationReplace();
+        const user = userEvent.setup();
+        render(step2Screen([createCandidate(1)]));
+
+        await user.click(screen.getByRole("button", { name: "本 1" }));
+        await user.click(saveButton());
+
+        expect(screen.getByRole("alert")).toHaveTextContent("対象の読書記録が見つかりません。");
+        expect(screen.getByRole("button", { name: "本 1", pressed: true })).toBeVisible();
+        expect(saveButton()).toBeEnabled();
+        expect(skipButton()).toBeEnabled();
+        expect(getProgress).not.toHaveBeenCalled();
+        expect(replace).not.toHaveBeenCalled();
+    });
+
+    it("スキップで内部エラーが返り、進捗がSTEP 2なら選択を残してロックを解除する", async () => {
+        skip.mockResolvedValueOnce({
+            success: false,
+            error: { code: "INTERNAL_ERROR", message: "内部エラー" },
+        });
+        getProgress.mockResolvedValueOnce({ success: true, data: "step2" });
+        const replace = mockLocationReplace();
+        const user = userEvent.setup();
+        render(step2Screen([createCandidate(1)]));
+
+        await user.click(screen.getByRole("button", { name: "本 1" }));
+        await user.click(skipButton());
+
+        expect(getProgress).toHaveBeenCalledOnce();
+        expect(skip).toHaveBeenCalledOnce();
+        expect(screen.getByRole("alert")).toHaveTextContent("処理結果を確認できませんでした。");
+        expect(screen.getByRole("button", { name: "本 1", pressed: true })).toBeVisible();
+        expect(saveButton()).toBeEnabled();
+        expect(skipButton()).toBeEnabled();
+        expect(replace).not.toHaveBeenCalled();
+    });
+
+    it.each([
+        [{ success: true, data: "completed" }, "/receive"],
+        [{ success: true, data: "step1" }, "/onboarding"],
+        [
+            { success: false, error: { code: "UNAUTHENTICATED", message: "ログインが必要です。" } },
+            "/login",
+        ],
+    ] satisfies [ProgressResult, string][])(
+        "競合後は進捗の照会結果 %o に従い %s へ遷移する",
+        async (progress, path) => {
+            skip.mockResolvedValueOnce({
+                success: false,
+                error: { code: "CONFLICT", message: "初回設定の状態が変更されています。" },
+            });
+            getProgress.mockResolvedValueOnce(progress);
+            const replace = mockLocationReplace();
+            const user = userEvent.setup();
+            render(step2Screen([createCandidate(1)]));
+
+            await user.click(screen.getByRole("button", { name: "本 1" }));
+            await user.click(skipButton());
+
+            expect(replace).toHaveBeenCalledExactlyOnceWith(path);
+            expect(screen.getByRole("button", { name: "本 1", pressed: true })).toBeVisible();
+            expect(skip).toHaveBeenCalledOnce();
+            expect(save).not.toHaveBeenCalled();
+        },
+    );
+
+    it("結果不明時は進捗を確認できるまで更新を禁止し、明示的な再確認後も自動再送しない", async () => {
+        const user = userEvent.setup();
+        const replace = mockLocationReplace();
+        const retry = Promise.withResolvers<ProgressResult>();
+        save.mockRejectedValueOnce(new Error("通信切断"));
+        getProgress
+            .mockResolvedValueOnce(progressUnconfirmed)
+            .mockReturnValueOnce(retry.promise)
+            .mockResolvedValueOnce({ success: true, data: "step2" });
+        render(step2Screen([createCandidate(1), createCandidate(2)]));
+        await user.click(screen.getByRole("button", { name: "本 2" }));
+        await user.click(screen.getByRole("button", { name: "本 1" }));
+        await user.click(selectionPanel().getByRole("button", { name: "選択中の本（2冊）" }));
+        await user.click(saveButton(2));
+
+        expect(saveButton(2)).toBeDisabled();
+        expect(skipButton()).toBeDisabled();
+        expect(screen.getByText("初回設定の進捗を確認できませんでした。")).toBeVisible();
+        const recheck = screen.getByRole("button", { name: "進捗を再確認する" });
+        act(() => {
+            recheck.click();
+            recheck.click();
+        });
+        expect(getProgress).toHaveBeenCalledTimes(2);
+        expect(recheck).toHaveAttribute("aria-busy", "true");
+        await act(async () => retry.reject(new Error("再確認中の通信切断")));
+        expect(saveButton(2)).toBeDisabled();
+        expect(skipButton()).toBeDisabled();
+        expect(recheck).toBeEnabled();
+
+        await user.click(recheck);
+        expect(getProgress).toHaveBeenCalledTimes(3);
+        expect(recheck).not.toBeInTheDocument();
+        expect(screen.getByRole("region", { name: "選択中の本" })).toHaveFocus();
+        expect(saveButton(2)).toBeEnabled();
+        expect(skipButton()).toBeEnabled();
+        expect(removalLabels()).toEqual(["本 2の選択を解除", "本 1の選択を解除"]);
+        expect(save).toHaveBeenCalledOnce();
+        expect(skip).not.toHaveBeenCalled();
+        expect(replace).not.toHaveBeenCalled();
+    });
+
+    it.each(["保存", "スキップ", "進捗確認"] as const)(
+        "%sの応答前に離脱すると古い応答で遷移せず、再訪時に選択を復元しない",
+        async (operation) => {
+            const user = userEvent.setup();
+            const update = Promise.withResolvers<UpdateResult>();
+            const progress = Promise.withResolvers<ProgressResult>();
+            if (operation === "進捗確認") {
+                skip.mockRejectedValueOnce(new Error("通信切断"));
+                getProgress.mockReturnValueOnce(progress.promise);
+            } else {
+                (operation === "保存" ? save : skip).mockReturnValueOnce(update.promise);
+            }
+
+            const books = [createCandidate(1)];
+            const view = (mode: "visible" | "hidden") => (
+                <Activity mode={mode}>{step2Screen(books)}</Activity>
+            );
+            const replace = mockLocationReplace();
+            const { rerender } = render(view("visible"));
+            await user.click(screen.getByRole("button", { name: "本 1" }));
+            await user.click(operation === "保存" ? saveButton() : skipButton());
+            expect(getProgress).toHaveBeenCalledTimes(operation === "進捗確認" ? 1 : 0);
+            rerender(view("hidden"));
+            await act(async () => {
+                update.resolve(updateSucceeded);
+                progress.resolve({ success: true, data: "completed" });
+            });
+            expect(replace).not.toHaveBeenCalled();
+
+            rerender(view("visible"));
+            expect(saveButton(0)).toBeDisabled();
+            expect(skipButton()).toBeEnabled();
+            expect(screen.getByRole("button", { name: "本 1", pressed: false })).toBeEnabled();
+            expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+        },
+    );
+});
+
+describe("オンボーディングSTEP 2の書誌再取得", () => {
+    it.each([
+        ["rate_limited", "書誌情報の取得上限に達しました"],
+        ["quota_error", "書誌情報の取得を開始できませんでした"],
+        ["completed", "書誌情報を取得できませんでした"],
+    ] satisfies [Step2Props["bookFetchStatus"], string][])(
+        "%sでは専用の案内と再取得を表示し、書誌欠損の候補も選択できる",
+        async (status, message) => {
+            const user = userEvent.setup();
+            render(step2Screen([{ ...createCandidate(1), book: null }], status));
+
+            expect(screen.getByRole("status")).toHaveTextContent(message);
+            if (status === "rate_limited") {
+                expect(screen.getByRole("status")).toHaveTextContent(
+                    "少し時間をおいてから再取得してください。",
+                );
+            }
+            expect(screen.getByRole("button", { name: "再取得" })).toBeEnabled();
+            await user.click(screen.getByRole("button", { name: "書誌情報未取得の本 1" }));
+            expect(saveButton()).toBeEnabled();
+            expect(skipButton()).toBeEnabled();
+            expect(refresh).not.toHaveBeenCalled();
+        },
+    );
+
+    it("個別取得失敗から再取得し、選択順を保持して表紙グリッドとパネルの書誌を更新する", async () => {
+        const user = userEvent.setup();
+        const first = createCandidate(1);
+        const second = createCandidate(2);
+        const third = createCandidate(3);
+        const pendingRefresh = Promise.withResolvers<void>();
+        refresh.mockReturnValueOnce(pendingRefresh.promise);
+        const { rerender } = render(step2Screen([first, { ...second, book: null }, third]));
+
+        expect(screen.getByRole("status")).toHaveTextContent(
+            "一部の書誌情報を取得できませんでした",
+        );
+        await user.click(screen.getByRole("button", { name: "書誌情報未取得の本 2" }));
+        await user.click(screen.getByRole("button", { name: "本 1" }));
+        await user.click(selectionPanel().getByRole("button", { name: "選択中の本（2冊）" }));
+        const retry = screen.getByRole("button", { name: "再取得" });
+        act(() => {
+            retry.click();
+            retry.click();
+            saveButton(2).click();
+        });
+
+        expect(refresh).toHaveBeenCalledOnce();
+        expect(retry).toHaveAttribute("aria-busy", "true");
+        expect(saveButton(2)).toBeDisabled();
+        expect(skipButton()).toBeDisabled();
+        expect(save).not.toHaveBeenCalled();
+        expect(removalLabels()).toEqual(["書誌情報未取得の本 2の選択を解除", "本 1の選択を解除"]);
+
+        await act(async () => pendingRefresh.resolve());
+        rerender(step2Screen([first, second, third]));
+        expect(screen.queryByRole("button", { name: "再取得" })).not.toBeInTheDocument();
+        expect(screen.getByRole("button", { name: "本 2", pressed: true })).toBeVisible();
+        expect(selectionPanel().getByText("著者 2")).toBeVisible();
+        expect(removalLabels()).toEqual(["本 2の選択を解除", "本 1の選択を解除"]);
+        expect(saveButton(2)).toBeEnabled();
+        save.mockResolvedValueOnce({
+            success: false,
+            error: { code: "VALIDATION_ERROR", message: "選択を確認してください。" },
+        });
+        await user.click(saveButton(2));
+        expect(save).toHaveBeenCalledExactlyOnceWith(["record-2", "record-1"]);
     });
 });
