@@ -489,25 +489,37 @@ test.describe("STEP 1", () => {
 
                 // 低い画面ではSTEP 2の展開時だけ固定を解除し、候補カード全体を表示できる。
                 await resumed.setViewportSize({ width: 390, height: 390 });
+                const root = resumed.locator("html");
                 await expect(footer).toHaveCSS("position", "static");
+                await expect(root).toHaveCSS("scroll-padding-bottom", "0px");
                 await disclosure.press("Space");
                 await expect(disclosure).toHaveAttribute("aria-expanded", "false");
                 await expect(footer).toHaveCSS("position", "sticky");
+                await expect
+                    .poll(() =>
+                        root.evaluate((element) =>
+                            Number.parseFloat(getComputedStyle(element).scrollPaddingBottom),
+                        ),
+                    )
+                    .toBeGreaterThan(0);
                 await disclosure.press("Space");
                 await expect(disclosure).toHaveAttribute("aria-expanded", "true");
                 await expect(footer).toHaveCSS("position", "static");
                 await lastCandidate.scrollIntoViewIfNeeded();
                 await expect(lastCandidate).toBeInViewport({ ratio: 1 });
 
-                // 高さが極端に足りない場合も、候補・保存・スキップにページスクロールで到達できる。
-                await resumed.setViewportSize({ width: 390, height: 320 });
-                await expect(footer).toHaveCSS("position", "static");
-                await lastCandidate.scrollIntoViewIfNeeded();
-                await expect(lastCandidate).toBeInViewport({ ratio: 1 });
-                for (const button of [save, skip]) {
-                    await button.scrollIntoViewIfNeeded();
-                    await expect(button).toBeInViewport({ ratio: 1 });
-                    await expect(button).toBeEnabled();
+                // 高さが極端に足りない場合は、横向きでも候補・保存・スキップに到達できる。
+                for (const width of [390, 568]) {
+                    await resumed.setViewportSize({ width, height: 320 });
+                    await expect(footer).toHaveCSS("position", "static");
+                    await expect(root).toHaveCSS("scroll-padding-bottom", "0px");
+                    await lastCandidate.scrollIntoViewIfNeeded();
+                    await expect(lastCandidate).toBeInViewport({ ratio: 1 });
+                    for (const button of [save, skip]) {
+                        await button.scrollIntoViewIfNeeded();
+                        await expect(button).toBeInViewport({ ratio: 1 });
+                        await expect(button).toBeEnabled();
+                    }
                 }
                 await resumed.setViewportSize({ width: 390, height: 540 });
                 await disclosure.press("Space");

@@ -34,19 +34,32 @@ html:has(.book-selection-screen > .onboarding-bottom-actions > .book-selection-p
     );
 }
 
-/* 狭く低い画面のSTEP 2では、展開した一覧と縦長の候補カードをページ全体でスクロールできるようにする。 */
+/* 高さが極端に足りない場合は、どちらのSTEPでも操作領域を本文と一緒にスクロールする。 */
+@media (max-height: 22rem) {
+    .onboarding-bottom-actions {
+        position: static;
+        max-block-size: none;
+        overflow: visible;
+    }
+
+    html:has(.book-selection-screen > .onboarding-bottom-actions > .book-selection-panel) {
+        scroll-padding-bottom: 0;
+    }
+}
+
+/* 狭く低い画面のSTEP 2では、一覧展開中も候補カードをページ全体でスクロールできるようにする。 */
 @media (max-width: 30rem) and (max-height: 26rem) {
-    .onboarding-step2-screen,
-    > .onboarding-bottom-actions:has(> .book-selection-panel[data-expanded="true"]) {
+    .onboarding-step2-screen
+        > .onboarding-bottom-actions:has(> .book-selection-panel[data-expanded="true"]) {
         position: static;
         max-block-size: none;
         overflow: visible;
     }
 
     html:has(
-        .onboarding-step2-screen,
-        > .onboarding-bottom-actions,
-        > .book-selection-panel[data-expanded="true"]
+        .onboarding-step2-screen
+            > .onboarding-bottom-actions
+            > .book-selection-panel[data-expanded="true"]
     ) {
         scroll-padding-bottom: 0;
     }
