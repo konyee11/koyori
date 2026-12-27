@@ -1,5 +1,6 @@
 import { fn } from "storybook/test";
 import preview from "../../../../.storybook/preview";
+import type { getStep2ResultAction } from "@/features/onboarding/actions/get-step2-result.ts";
 import type { Step2BookCandidate } from "@/features/onboarding/types.ts";
 import { Step2BookSelectionScreen } from "./step2-book-selection-screen";
 
@@ -47,7 +48,12 @@ const meta = preview.meta({
         bookFetchStatus: "completed",
         completeOnboardingStep2Action: fn(async () => unavailable),
         skipOnboardingStep2Action: fn(async () => unavailable),
-        getOnboardingStatusAction: fn(async () => ({ success: true, data: "step2" }) as const),
+        getStep2ResultAction: fn(
+            async () => ({ success: true, data: { onboardingStatus: "step2" } }) as const,
+        ),
+        refreshStep2BooksAction: fn(
+            async () => ({ success: true, data: { status: "rate_limited" } }) as const,
+        ),
     },
 });
 
@@ -59,5 +65,24 @@ export const RateLimited = meta.story({
     args: {
         books: books.map((candidate) => ({ ...candidate, book: null })),
         bookFetchStatus: "rate_limited",
+    },
+});
+
+export const DifferentCompletion = meta.story({
+    args: {
+        skipOnboardingStep2Action: fn(
+            async () =>
+                ({
+                    success: false,
+                    error: { code: "CONFLICT", message: "初回設定の状態が変更されています。" },
+                }) as const,
+        ),
+        getStep2ResultAction: fn<typeof getStep2ResultAction>(async () => ({
+            success: true,
+            data: {
+                onboardingStatus: "completed",
+                readingRecordIds: [books[2].readingRecordId, books[0].readingRecordId],
+            },
+        })),
     },
 });

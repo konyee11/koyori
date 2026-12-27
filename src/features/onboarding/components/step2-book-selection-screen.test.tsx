@@ -3,16 +3,17 @@ import userEvent from "@testing-library/user-event";
 import { Activity, type ComponentProps } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Step2BookCandidate } from "@/features/onboarding/types.ts";
+import { BOOK_API_REQUEST_LIMIT } from "@/features/books/limits.ts";
 import { Step2BookSelectionScreen } from "./step2-book-selection-screen";
 
 type Step2Props = ComponentProps<typeof Step2BookSelectionScreen>;
 type UpdateResult = Awaited<ReturnType<Step2Props["completeOnboardingStep2Action"]>>;
-type ProgressResult = Awaited<ReturnType<Step2Props["getOnboardingStatusAction"]>>;
+type ProgressResult = Awaited<ReturnType<Step2Props["getStep2ResultAction"]>>;
 const save = vi.fn<Step2Props["completeOnboardingStep2Action"]>();
 const skip = vi.fn<Step2Props["skipOnboardingStep2Action"]>();
-const getProgress = vi.fn<Step2Props["getOnboardingStatusAction"]>();
-const { refresh } = vi.hoisted(() => ({ refresh: vi.fn() }));
-vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh }) }));
+const getProgress = vi.fn<Step2Props["getStep2ResultAction"]>();
+type RefreshResult = Awaited<ReturnType<Step2Props["refreshStep2BooksAction"]>>;
+const refresh = vi.fn<Step2Props["refreshStep2BooksAction"]>();
 
 const updateSucceeded: UpdateResult = { success: true, data: null };
 const progressUnconfirmed: ProgressResult = {
@@ -33,7 +34,8 @@ function step2Screen(
             bookFetchStatus={bookFetchStatus}
             completeOnboardingStep2Action={save}
             skipOnboardingStep2Action={skip}
-            getOnboardingStatusAction={getProgress}
+            getStep2ResultAction={getProgress}
+            refreshStep2BooksAction={refresh}
         />
     );
 }
@@ -266,7 +268,7 @@ describe("オンボーディングSTEP 2の保存・スキップ", () => {
             success: false,
             error: { code: "INTERNAL_ERROR", message: "内部エラー" },
         });
-        getProgress.mockResolvedValueOnce({ success: true, data: "step2" });
+        getProgress.mockResolvedValueOnce({ success: true, data: { onboardingStatus: "step2" } });
         const replace = mockLocationReplace();
         const user = userEvent.setup();
         render(step2Screen([createCandidate(1)]));
@@ -284,8 +286,11 @@ describe("オンボーディングSTEP 2の保存・スキップ", () => {
     });
 
     it.each([
-        [{ success: true, data: "completed" }, "/receive"],
-        [{ success: true, data: "step1" }, "/onboarding"],
+        [
+            { success: true, data: { onboardingStatus: "completed", readingRecordIds: [] } },
+            "/receive",
+        ],
+        [{ success: true, data: { onboardingStatus: "step1" } }, "/onboarding"],
         [
             { success: false, error: { code: "UNAUTHENTICATED", message: "ログインが必要です。" } },
             "/login",
@@ -320,7 +325,7 @@ describe("オンボーディングSTEP 2の保存・スキップ", () => {
         getProgress
             .mockResolvedValueOnce(progressUnconfirmed)
             .mockReturnValueOnce(retry.promise)
-            .mockResolvedValueOnce({ success: true, data: "step2" });
+            .mockResolvedValueOnce({ success: true, data: { onboardingStatus: "step2" } });
         render(step2Screen([createCandidate(1), createCandidate(2)]));
         await user.click(screen.getByRole("button", { name: "本 2" }));
         await user.click(screen.getByRole("button", { name: "本 1" }));
@@ -354,6 +359,85 @@ describe("オンボーディングSTEP 2の保存・スキップ", () => {
         expect(replace).not.toHaveBeenCalled();
     });
 
+    it("未確認中に編集しても、保存済みの順序と送信時の順序が一致すれば受信画面へ進む", async () => {
+        const user = userEvent.setup();
+        const replace = mockLocationReplace();
+        save.mockRejectedValueOnce(new Error("通信切断"));
+        getProgress.mockResolvedValueOnce(progressUnconfirmed).mockResolvedValueOnce({
+            success: true,
+            data: { onboardingStatus: "completed", readingRecordIds: ["record-2", "record-1"] },
+        });
+        render(step2Screen([createCandidate(1), createCandidate(2)]));
+        const second = screen.getByRole("button", { name: "本 2" });
+        await user.click(second);
+        await user.click(screen.getByRole("button", { name: "本 1" }));
+        await user.click(saveButton(2));
+        await user.click(second);
+        expect(saveButton()).toBeDisabled();
+        await user.click(screen.getByRole("button", { name: "進捗を再確認する" }));
+
+        expect(save).toHaveBeenCalledExactlyOnceWith(["record-2", "record-1"]);
+        expect(replace).toHaveBeenCalledExactlyOnceWith("/receive");
+        expect(
+            screen.queryByText("送信した内容と、確定した名刺の内容が異なります。"),
+        ).not.toBeInTheDocument();
+    });
+
+    it.each([
+        {
+            operation: "save" as const,
+            savedIds: ["record-1", "record-2"],
+            titles: ["本 1", "本 2"],
+        },
+        { operation: "save" as const, savedIds: [], titles: [] },
+        {
+            operation: "skip" as const,
+            savedIds: ["record-2", "not-displayed"],
+            titles: ["本 2", "書名を確認できない本"],
+        },
+    ])(
+        "$operation の送信と異なる確定内容 $savedIds を保存順で案内する",
+        async ({ operation, savedIds, titles }) => {
+            const user = userEvent.setup();
+            const replace = mockLocationReplace();
+            const submit = operation === "save" ? save : skip;
+            submit.mockResolvedValueOnce({
+                success: false,
+                error: { code: "CONFLICT", message: "初回設定の状態が変更されています。" },
+            });
+            getProgress.mockResolvedValueOnce({
+                success: true,
+                data: { onboardingStatus: "completed", readingRecordIds: savedIds },
+            });
+            render(step2Screen([createCandidate(1), createCandidate(2)]));
+            await user.click(screen.getByRole("button", { name: "本 2" }));
+            await user.click(screen.getByRole("button", { name: "本 1" }));
+            await user.click(operation === "save" ? saveButton(2) : skipButton());
+
+            expect(replace).not.toHaveBeenCalled();
+            expect(screen.getByRole("heading", { name: "初回設定は完了しています" })).toHaveFocus();
+            expect(
+                screen.getByText("送信した内容と、確定した名刺の内容が異なります。"),
+            ).toBeVisible();
+            if (titles.length === 0) {
+                expect(
+                    screen.getByText("現在、名刺に登録されている本はありません。"),
+                ).toBeVisible();
+            } else {
+                expect(screen.getAllByRole("listitem").map((row) => row.textContent)).toEqual(
+                    titles,
+                );
+            }
+            expect(screen.queryByRole("button", { name: "後で設定する" })).not.toBeInTheDocument();
+            expect(
+                screen.queryByRole("button", { name: /冊を登録してはじめる/ }),
+            ).not.toBeInTheDocument();
+            expect(submit).toHaveBeenCalledOnce();
+            await user.click(screen.getByRole("button", { name: "利用をはじめる" }));
+            expect(replace).toHaveBeenCalledExactlyOnceWith("/receive");
+        },
+    );
+
     it.each(["保存", "スキップ", "進捗確認"] as const)(
         "%sの応答前に離脱すると古い応答で遷移せず、再訪時に選択を復元しない",
         async (operation) => {
@@ -379,7 +463,10 @@ describe("オンボーディングSTEP 2の保存・スキップ", () => {
             rerender(view("hidden"));
             await act(async () => {
                 update.resolve(updateSucceeded);
-                progress.resolve({ success: true, data: "completed" });
+                progress.resolve({
+                    success: true,
+                    data: { onboardingStatus: "completed", readingRecordIds: [] },
+                });
             });
             expect(replace).not.toHaveBeenCalled();
 
@@ -422,9 +509,9 @@ describe("オンボーディングSTEP 2の書誌再取得", () => {
         const first = createCandidate(1);
         const second = createCandidate(2);
         const third = createCandidate(3);
-        const pendingRefresh = Promise.withResolvers<void>();
+        const pendingRefresh = Promise.withResolvers<RefreshResult>();
         refresh.mockReturnValueOnce(pendingRefresh.promise);
-        const { rerender } = render(step2Screen([first, { ...second, book: null }, third]));
+        render(step2Screen([first, { ...second, book: null }, third]));
 
         expect(screen.getByRole("status")).toHaveTextContent(
             "一部の書誌情報を取得できませんでした",
@@ -433,22 +520,28 @@ describe("オンボーディングSTEP 2の書誌再取得", () => {
         await user.click(screen.getByRole("button", { name: "本 1" }));
         await user.click(selectionPanel().getByRole("button", { name: "選択中の本（2冊）" }));
         const retry = screen.getByRole("button", { name: "再取得" });
+        retry.focus();
         act(() => {
             retry.click();
             retry.click();
             saveButton(2).click();
         });
 
-        expect(refresh).toHaveBeenCalledOnce();
+        expect(refresh).toHaveBeenCalledExactlyOnceWith(["record-2"]);
         expect(retry).toHaveAttribute("aria-busy", "true");
         expect(saveButton(2)).toBeDisabled();
         expect(skipButton()).toBeDisabled();
         expect(save).not.toHaveBeenCalled();
         expect(removalLabels()).toEqual(["書誌情報未取得の本 2の選択を解除", "本 1の選択を解除"]);
 
-        await act(async () => pendingRefresh.resolve());
-        rerender(step2Screen([first, second, third]));
+        await act(async () =>
+            pendingRefresh.resolve({
+                success: true,
+                data: { status: "completed", books: [second] },
+            }),
+        );
         expect(screen.queryByRole("button", { name: "再取得" })).not.toBeInTheDocument();
+        expect(screen.getByRole("region", { name: "選択中の本" })).toHaveFocus();
         expect(screen.getByRole("button", { name: "本 2", pressed: true })).toBeVisible();
         expect(selectionPanel().getByText("著者 2")).toBeVisible();
         expect(removalLabels()).toEqual(["本 2の選択を解除", "本 1の選択を解除"]);
@@ -459,5 +552,60 @@ describe("オンボーディングSTEP 2の書誌再取得", () => {
         });
         await user.click(saveButton(2));
         expect(save).toHaveBeenCalledExactlyOnceWith(["record-2", "record-1"]);
+    });
+
+    it("一部を取得済みにした後は残る欠損分だけを再取得し、利用枠不足や通信断でも表示を保持する", async () => {
+        const user = userEvent.setup();
+        const first = createCandidate(1);
+        const second = createCandidate(2);
+        const third = { ...createCandidate(3), book: null };
+        refresh
+            .mockResolvedValueOnce({
+                success: true,
+                data: { status: "completed", books: [second, third] },
+            })
+            .mockResolvedValueOnce({ success: true, data: { status: "rate_limited" } })
+            .mockRejectedValueOnce(new Error("通信切断"));
+        render(step2Screen([first, { ...second, book: null }, third]));
+        await user.click(screen.getByRole("button", { name: "書誌情報未取得の本 2" }));
+        await user.click(screen.getByRole("button", { name: "本 1" }));
+        await user.click(selectionPanel().getByRole("button", { name: "選択中の本（2冊）" }));
+        const retry = screen.getByRole("button", { name: "再取得" });
+
+        await user.click(retry);
+        expect(refresh).toHaveBeenNthCalledWith(1, ["record-2", "record-3"]);
+        await user.click(retry);
+        expect(refresh).toHaveBeenNthCalledWith(2, ["record-3"]);
+        expect(screen.getByRole("status")).toHaveTextContent("書誌情報の取得上限に達しました");
+        await user.click(retry);
+        expect(refresh).toHaveBeenNthCalledWith(3, ["record-3"]);
+        expect(screen.getByRole("alert")).toHaveTextContent("書誌情報を再取得できませんでした。");
+        expect(retry).toBeEnabled();
+        expect(removalLabels()).toEqual(["本 2の選択を解除", "本 1の選択を解除"]);
+        expect(screen.getByRole("button", { name: "書誌情報未取得の本 3" })).toBeEnabled();
+    });
+
+    it("欠損本が1回の利用枠を超えても、次の再取得では未試行の本を先に送る", async () => {
+        const user = userEvent.setup();
+        const books = Array.from({ length: BOOK_API_REQUEST_LIMIT + 1 }, (_, index) => ({
+            ...createCandidate(index + 1),
+            book: null,
+        }));
+        refresh.mockResolvedValue({ success: true, data: { status: "completed", books: [] } });
+        render(step2Screen(books));
+        const retry = screen.getByRole("button", { name: "再取得" });
+
+        await user.click(retry);
+        expect(refresh).toHaveBeenNthCalledWith(
+            1,
+            books.slice(0, BOOK_API_REQUEST_LIMIT).map(({ readingRecordId }) => readingRecordId),
+        );
+        await user.click(retry);
+        expect(refresh).toHaveBeenNthCalledWith(2, [
+            books[BOOK_API_REQUEST_LIMIT].readingRecordId,
+            ...books
+                .slice(0, BOOK_API_REQUEST_LIMIT - 1)
+                .map(({ readingRecordId }) => readingRecordId),
+        ]);
     });
 });

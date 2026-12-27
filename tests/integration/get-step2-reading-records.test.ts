@@ -105,4 +105,18 @@ describe("getStep2ReadingRecords", () => {
 
         await expect(getStep2ReadingRecords(userId)).resolves.toEqual([]);
     });
+
+    it("IDを指定すると本人の読了済み記録だけを返し、対象外の本人記録も含めない", async () => {
+        const userId = await createUser();
+        const otherUserId = await createUser();
+        const [target, otherFinished, unread, otherUsers] = await createBooks(4);
+        const [wanted] = await createRecords(userId, [target, otherFinished], "finished");
+        const [unfinished] = await createRecords(userId, [unread], "want_to_read");
+        const [foreign] = await createRecords(otherUserId, [otherUsers], "finished");
+
+        await expect(
+            getStep2ReadingRecords(userId, [wanted.id, unfinished.id, foreign.id, randomUUID()]),
+        ).resolves.toEqual([{ readingRecordId: wanted.id, googleVolumeId: target.googleVolumeId }]);
+        await expect(getStep2ReadingRecords(userId, [])).resolves.toEqual([]);
+    });
 });

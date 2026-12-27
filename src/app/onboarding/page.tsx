@@ -10,7 +10,8 @@ import { getBooksForDisplay } from "@/features/books/services/get-books-for-disp
 import { Step2BookCandidate } from "@/features/onboarding/types.ts";
 import { completeOnboardingStep2Action } from "@/features/onboarding/actions/complete-step2.ts";
 import { skipOnboardingStep2Action } from "@/features/onboarding/actions/skip-step2.ts";
-import { getOnboardingStatusAction } from "@/features/onboarding/actions/get-onboarding-status.ts";
+import { getStep2ResultAction } from "@/features/onboarding/actions/get-step2-result.ts";
+import { refreshStep2BooksAction } from "@/features/onboarding/actions/refresh-step2-books.ts";
 import { connection } from "next/server";
 
 export const instant = false;
@@ -68,7 +69,8 @@ export default async function OnboardingPage() {
             bookFetchStatus={result.status}
             completeOnboardingStep2Action={completeOnboardingStep2Action}
             skipOnboardingStep2Action={skipOnboardingStep2Action}
-            getOnboardingStatusAction={getOnboardingStatusAction}
+            getStep2ResultAction={getStep2ResultAction}
+            refreshStep2BooksAction={refreshStep2BooksAction}
         />
     );
 }

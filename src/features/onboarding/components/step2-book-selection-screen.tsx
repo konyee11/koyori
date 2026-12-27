@@ -1,8 +1,8 @@
 "use client";
 
 import { CheckIcon, RefreshCwIcon } from "lucide-react";
-import { useRouter } from "next/navigation";
 import { SelectedBooksPanel } from "@/features/books/components/selected-books-panel.tsx";
+import { BOOK_API_REQUEST_LIMIT } from "@/features/books/limits.ts";
 import type { GetBooksForDisplayResult } from "@/features/books/services/get-books-for-display.ts";
 import type { Step2BookCandidate } from "@/features/onboarding/types.ts";
 import {
@@ -10,19 +10,21 @@ import {
     useStep2BookSelection,
 } from "@/features/onboarding/hooks/use-step2-book-selection.ts";
 import { LibraryBookCover } from "@/features/reading/components/library-book-cover.tsx";
-import { useLayoutEffect, useRef, useState, useTransition } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import type { completeOnboardingStep2Action } from "@/features/onboarding/actions/complete-step2.ts";
 import type { skipOnboardingStep2Action } from "@/features/onboarding/actions/skip-step2.ts";
 import { Button } from "@/components/ui/button.tsx";
 import { InlineNotice } from "@/components/ui/inline-notice.tsx";
-import type { getOnboardingStatusAction } from "@/features/onboarding/actions/get-onboarding-status.ts";
+import type { getStep2ResultAction } from "@/features/onboarding/actions/get-step2-result.ts";
+import type { refreshStep2BooksAction } from "@/features/onboarding/actions/refresh-step2-books.ts";
 
 type Step2BookSelectionScreenProps = {
     books: Step2BookCandidate[];
     bookFetchStatus: GetBooksForDisplayResult["status"];
     completeOnboardingStep2Action: typeof completeOnboardingStep2Action;
     skipOnboardingStep2Action: typeof skipOnboardingStep2Action;
-    getOnboardingStatusAction: typeof getOnboardingStatusAction;
+    getStep2ResultAction: typeof getStep2ResultAction;
+    refreshStep2BooksAction: typeof refreshStep2BooksAction;
 };
 
 export function Step2BookSelectionScreen(props: Step2BookSelectionScreenProps) {
@@ -46,12 +48,15 @@ export function Step2BookSelectionScreen(props: Step2BookSelectionScreenProps) {
 }
 
 function Step2BookSelectionSession({
-    books,
-    bookFetchStatus,
+    books: initialBooks,
+    bookFetchStatus: initialBookFetchStatus,
     completeOnboardingStep2Action,
     skipOnboardingStep2Action,
-    getOnboardingStatusAction,
+    getStep2ResultAction,
+    refreshStep2BooksAction,
 }: Step2BookSelectionScreenProps) {
+    const [books, setBooks] = useState(initialBooks);
+    const [bookFetchStatus, setBookFetchStatus] = useState(initialBookFetchStatus);
     const { selectedBooks, toggleSelection, removeSelection, clearSelection, isSelected } =
         useStep2BookSelection(books);
     const isSelectionFull = selectedBooks.length >= BOOK_SELECTION_LIMIT;
@@ -62,19 +67,22 @@ function Step2BookSelectionSession({
         ]),
     );
 
-    type Operation = "save" | "skip" | "recheck";
-    type ActiveOperation = { navigating: boolean };
+    type Operation = "save" | "skip" | "recheck" | "refresh";
+    type ActiveOperation = { navigating: boolean; completed: boolean };
 
     const activeOperationRef = useRef<ActiveOperation | null>(null);
+    const submittedIdsRef = useRef<string[]>([]);
     const unconfirmedRef = useRef(false);
     const panelRef = useRef<HTMLElement>(null);
     const recheckButtonRef = useRef<HTMLButtonElement>(null);
+    const refreshButtonRef = useRef<HTMLButtonElement>(null);
+    const nextRefreshIndexRef = useRef(0);
+    const completionRef = useRef<HTMLHeadingElement>(null);
     const [operationError, setOperationError] = useState<string | null>(null);
+    const [bookRefreshError, setBookRefreshError] = useState<string | null>(null);
+    const [differentCompletion, setDifferentCompletion] = useState<string[] | null>(null);
     const [isUnconfirmed, setIsUnconfirmed] = useState(false);
     const [pending, setPending] = useState<Operation | "navigating" | null>(null);
-    const router = useRouter();
-    const [isRefreshingBooks, startRefresh] = useTransition();
-    const refreshingBooksRef = useRef(false);
 
     useLayoutEffect(() => {
         function invalidateOperation() {
@@ -90,8 +98,8 @@ function Step2BookSelectionSession({
     }, []);
 
     useLayoutEffect(() => {
-        if (!isRefreshingBooks) refreshingBooksRef.current = false;
-    }, [isRefreshingBooks]);
+        if (differentCompletion) completionRef.current?.focus();
+    }, [differentCompletion]);
 
     function navigateAfterOperation(
         operation: ActiveOperation,
@@ -103,10 +111,10 @@ function Step2BookSelectionSession({
     }
 
     async function runOperation(kind: Operation) {
-        if (activeOperationRef.current || refreshingBooksRef.current) return;
+        if (activeOperationRef.current) return;
         if (kind === "recheck" ? !unconfirmedRef.current : unconfirmedRef.current) return;
 
-        const operation = { navigating: false };
+        const operation = { navigating: false, completed: false };
         activeOperationRef.current = operation;
         setPending(kind);
 
@@ -115,13 +123,19 @@ function Step2BookSelectionSession({
                 await recheckOnboardingStatus(operation);
                 return;
             }
+            if (kind === "refresh") {
+                await refreshMissingBooks(operation);
+                return;
+            }
 
             setOperationError(null);
+            // 再確認までに選択が変わっても、送信時の順序と照合する。スキップの期待値は空配列。
+            const submittedIds =
+                kind === "save" ? selectedBooks.map(({ readingRecordId }) => readingRecordId) : [];
+            submittedIdsRef.current = submittedIds;
             const result = await (
                 kind === "save"
-                    ? completeOnboardingStep2Action(
-                          selectedBooks.map((book) => book.readingRecordId),
-                      )
+                    ? completeOnboardingStep2Action(submittedIds)
                     : skipOnboardingStep2Action()
             ).catch(() => null);
 
@@ -149,11 +163,15 @@ function Step2BookSelectionSession({
                 result.error.code === "CONFLICT" ||
                 result.error.code === "INTERNAL_ERROR"
             ) {
-                // コミット済みの場合や別タブでの進行を考慮し、更新を再送せず進捗だけ読み直す。
+                // 更新を再送せず、進捗と確定済みの内容を読み直す。
                 await recheckOnboardingStatus(operation);
             }
         } finally {
-            if (activeOperationRef.current === operation && !operation.navigating) {
+            if (
+                activeOperationRef.current === operation &&
+                !operation.navigating &&
+                !operation.completed
+            ) {
                 activeOperationRef.current = null;
                 setPending(null);
             }
@@ -161,16 +179,26 @@ function Step2BookSelectionSession({
     }
 
     async function recheckOnboardingStatus(operation: ActiveOperation) {
-        const result = await getOnboardingStatusAction().catch(() => null);
+        const result = await getStep2ResultAction().catch(() => null);
         if (activeOperationRef.current !== operation) return;
 
         if (result?.success) {
-            if (result.data === "step1") {
+            if (result.data.onboardingStatus === "step1") {
                 navigateAfterOperation(operation, "/onboarding");
                 return;
             }
-            if (result.data === "completed") {
-                navigateAfterOperation(operation, "/receive");
+            if (result.data.onboardingStatus === "completed") {
+                const savedIds = result.data.readingRecordIds;
+                const submittedIds = submittedIdsRef.current;
+                const matches =
+                    savedIds.length === submittedIds.length &&
+                    savedIds.every((id, index) => id === submittedIds[index]);
+                if (matches) {
+                    navigateAfterOperation(operation, "/receive");
+                } else {
+                    operation.completed = true;
+                    setDifferentCompletion(savedIds);
+                }
                 return;
             }
         } else if (result?.error.code === "UNAUTHENTICATED") {
@@ -187,7 +215,8 @@ function Step2BookSelectionSession({
 
     const isSaving = pending === "save";
     const isSkipping = pending === "skip";
-    const isPending = pending !== null || isRefreshingBooks;
+    const isRefreshingBooks = pending === "refresh";
+    const isPending = pending !== null;
     const isUpdateBlocked = isPending || isUnconfirmed;
 
     async function handleSave() {
@@ -202,11 +231,55 @@ function Step2BookSelectionSession({
         await runOperation("skip");
     }
 
-    function handleRefreshBooks() {
-        if (activeOperationRef.current || refreshingBooksRef.current) return;
+    async function refreshMissingBooks(operation: ActiveOperation) {
+        // 利用枠を超える候補がある場合も、同じ取得失敗だけで次の候補が待ち続けないようにする。
+        const start = nextRefreshIndexRef.current;
+        const candidates = [...books.slice(start), ...books.slice(0, start)];
+        const missingIds = candidates
+            .filter(({ book }) => book === null)
+            .slice(0, BOOK_API_REQUEST_LIMIT)
+            .map(({ readingRecordId }) => readingRecordId);
+        if (missingIds.length === 0) return;
 
-        refreshingBooksRef.current = true;
-        startRefresh(() => router.refresh());
+        setBookRefreshError(null);
+        const result = await refreshStep2BooksAction(missingIds).catch(() => null);
+        if (activeOperationRef.current !== operation) return;
+
+        if (!result?.success) {
+            if (result?.error.code === "UNAUTHENTICATED") {
+                navigateAfterOperation(operation, "/login");
+            } else if (result?.error.code === "CONFLICT") {
+                navigateAfterOperation(operation, "/onboarding");
+            } else {
+                setBookRefreshError(result?.error.message ?? "書誌情報を再取得できませんでした。");
+            }
+            return;
+        }
+
+        setBookFetchStatus(result.data.status);
+        if (result.data.status === "completed") {
+            const fetchedBooks = new Map(
+                result.data.books.map(({ readingRecordId, book }) => [readingRecordId, book]),
+            );
+            const lastRequestedId = missingIds.at(-1);
+            nextRefreshIndexRef.current =
+                books.findIndex(({ readingRecordId }) => readingRecordId === lastRequestedId) + 1;
+            if (
+                document.activeElement === refreshButtonRef.current &&
+                books.every(
+                    ({ book, readingRecordId }) =>
+                        book !== null || fetchedBooks.get(readingRecordId),
+                )
+            ) {
+                panelRef.current?.focus({ preventScroll: true });
+            }
+            setBooks((previous) =>
+                previous.map((candidate) => {
+                    const book = fetchedBooks.get(candidate.readingRecordId);
+                    return candidate.book === null && book ? { ...candidate, book } : candidate;
+                }),
+            );
+        }
     }
 
     const missingBooks = books.filter(({ book }) => book === null).length;
@@ -220,6 +293,36 @@ function Step2BookSelectionSession({
                 : missingBooks === books.length
                   ? "書誌情報を取得できませんでした"
                   : "一部の書誌情報を取得できませんでした";
+
+    if (differentCompletion !== null) {
+        return (
+            <div className="mx-auto flex w-full max-w-(--container-reading) flex-col gap-5 px-4 py-6 sm:px-6 sm:py-10">
+                <h1 ref={completionRef} tabIndex={-1} className="font-heading text-xl">
+                    初回設定は完了しています
+                </h1>
+                <InlineNotice
+                    variant="warning"
+                    heading="送信した内容と、確定した名刺の内容が異なります。"
+                >
+                    {differentCompletion.length === 0 ? (
+                        <p>現在、名刺に登録されている本はありません。</p>
+                    ) : (
+                        <>
+                            <p>現在の名刺（保存順）</p>
+                            <ol className="list-decimal ps-5">
+                                {differentCompletion.map((id) => (
+                                    <li key={id}>{bookTitles.get(id) ?? "書名を確認できない本"}</li>
+                                ))}
+                            </ol>
+                        </>
+                    )}
+                </InlineNotice>
+                <Button type="button" onClick={() => window.location.replace("/receive")}>
+                    利用をはじめる
+                </Button>
+            </div>
+        );
+    }
 
     return (
         <div className="book-selection-screen mx-auto flex w-full min-w-0 max-w-(--container-reading) flex-1 flex-col gap-5 px-4 py-6 sm:gap-6 sm:px-6 sm:py-10">
@@ -239,11 +342,12 @@ function Step2BookSelectionSession({
                             書誌情報が未取得の本も選択できます。
                         </p>
                         <Button
+                            ref={refreshButtonRef}
                             type="button"
                             variant="outline"
                             size="sm"
-                            onClick={handleRefreshBooks}
-                            disabled={pending !== null}
+                            onClick={() => void runOperation("refresh")}
+                            disabled={isUpdateBlocked}
                             loading={isRefreshingBooks}
                             loadingLabel="再取得中"
                         >
@@ -252,6 +356,9 @@ function Step2BookSelectionSession({
                         </Button>
                     </div>
                 </InlineNotice>
+            )}
+            {bookRefreshError && (
+                <InlineNotice variant="error" heading={bookRefreshError} role="alert" compact />
             )}
 
             {books.length === 0 ? (

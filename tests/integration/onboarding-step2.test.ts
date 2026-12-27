@@ -14,6 +14,7 @@ import {
     ReadingRecordNotFoundError,
 } from "@/features/onboarding/errors";
 import { completeOnboardingStep2 } from "@/features/onboarding/services/complete-step2";
+import { getStep2Result } from "@/features/onboarding/services/get-step2-result";
 import { skipOnboardingStep2 } from "@/features/onboarding/services/skip-step2";
 
 const databaseUrl = validateLocalDatabaseUrl(process.env.DATABASE_URL, "koyori_test");
@@ -443,4 +444,98 @@ describe("STEP 2の保存・スキップの実PostgreSQL結合", () => {
             }
         },
     );
+
+    it.each(["save", "skip"] as const)(
+        "結果照会は %s の先行Txが確定するまで待ち、コミット後の進捗と名刺を読む",
+        async (operation) => {
+            const userId = await createUser();
+            const ids = (await createRecords(userId, 2)).map(({ id }) => id).reverse();
+            const observer = createTestConnection();
+            const release = Promise.withResolvers<void>();
+            const beforeCommit = Promise.withResolvers<number>();
+            const transact = db.transaction.bind(db);
+            // 先行更新だけをCOMMITの直前で止め、結果照会は本番と同じ実Txで動かす。
+            const spy = vi.spyOn(db, "transaction").mockImplementationOnce((work, config) =>
+                transact(async (tx) => {
+                    await setTransactionTimeouts(tx);
+                    const result = await work(tx);
+                    const { rows } = await tx.execute<{ pid: number }>(
+                        sql`SELECT pg_backend_pid() AS pid`,
+                    );
+                    beforeCommit.resolve(rows[0].pid);
+                    await release.promise;
+                    return result;
+                }, config),
+            );
+
+            try {
+                await observer.connect();
+                const update =
+                    operation === "save"
+                        ? completeOnboardingStep2(userId, ids)
+                        : skipOnboardingStep2(userId);
+                const settledUpdate = Promise.allSettled([update]);
+                let settledConfirmation: Promise<unknown> | undefined;
+                try {
+                    const blockerPid = await Promise.race([
+                        beforeCommit.promise,
+                        update.then(() => {
+                            throw new Error("コミット前にTxが終了しました");
+                        }),
+                    ]);
+                    const confirmation = getStep2Result(userId);
+                    settledConfirmation = Promise.allSettled([confirmation]);
+                    await waitForUserLock(observer, blockerPid);
+
+                    release.resolve();
+                    await expect(update).resolves.toBeUndefined();
+                    await expect(confirmation).resolves.toEqual({
+                        onboardingStatus: "completed",
+                        readingRecordIds: operation === "save" ? ids : [],
+                    });
+                } finally {
+                    release.resolve();
+                    await Promise.all([settledUpdate, settledConfirmation]);
+                }
+            } finally {
+                spy.mockRestore();
+                await observer.end();
+            }
+        },
+    );
+
+    it("結果照会はUser行のロック待ちを期限で中断し、解除後は確定済みの進捗を読める", async () => {
+        const userId = await createUser();
+        const locker = createTestConnection();
+
+        try {
+            await locker.connect();
+            await locker.query("BEGIN");
+            await locker.query('SELECT id FROM "user" WHERE id = $1 FOR UPDATE', [userId]);
+
+            // ServiceのSET LOCALを検証するため、照会側のTxやタイムアウトはモックしない。
+            await expect(getStep2Result(userId)).rejects.toMatchObject({
+                cause: { code: "55P03" },
+            });
+            await locker.query("ROLLBACK");
+            await expect(getStep2Result(userId)).resolves.toEqual({ onboardingStatus: "step2" });
+            await expectUnchanged(userId);
+        } finally {
+            await locker.end();
+        }
+    });
+
+    it("完了結果には他人の名刺を含めず、本人が存在しなければnullを返す", async () => {
+        const userId = await createUser();
+        const otherUserId = await createUser();
+        const [otherRecord] = await createRecords(otherUserId, 1);
+        await completeOnboardingStep2(otherUserId, [otherRecord.id]);
+        await skipOnboardingStep2(userId);
+
+        await expect(getStep2Result(userId)).resolves.toEqual({
+            onboardingStatus: "completed",
+            readingRecordIds: [],
+        });
+        await expect(getStep2Result(randomUUID())).resolves.toBeNull();
+    });
 });
