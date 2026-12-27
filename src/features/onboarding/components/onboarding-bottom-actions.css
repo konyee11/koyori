@@ -34,15 +34,20 @@ html:has(.book-selection-screen > .onboarding-bottom-actions > .book-selection-p
     );
 }
 
-/* 候補カードと操作領域を同時に収めにくい高さでは、ページ全体をスクロールできる配置にする。 */
-@media (max-height: 22rem) {
-    .onboarding-bottom-actions {
+/* 狭く低い画面のSTEP 2では、展開した一覧と縦長の候補カードをページ全体でスクロールできるようにする。 */
+@media (max-width: 30rem) and (max-height: 26rem) {
+    .onboarding-step2-screen,
+    > .onboarding-bottom-actions:has(> .book-selection-panel[data-expanded="true"]) {
         position: static;
         max-block-size: none;
         overflow: visible;
     }
 
-    html:has(.book-selection-screen > .onboarding-bottom-actions > .book-selection-panel) {
+    html:has(
+        .onboarding-step2-screen,
+        > .onboarding-bottom-actions,
+        > .book-selection-panel[data-expanded="true"]
+    ) {
         scroll-padding-bottom: 0;
     }
 }

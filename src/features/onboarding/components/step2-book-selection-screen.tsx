@@ -327,7 +327,7 @@ function Step2BookSelectionSession({
     }
 
     return (
-        <div className="book-selection-screen mx-auto flex w-full min-w-0 max-w-(--container-reading) flex-1 flex-col gap-5 px-4 py-6 sm:gap-6 sm:px-6 sm:py-10">
+        <div className="book-selection-screen onboarding-step2-screen mx-auto flex w-full min-w-0 max-w-(--container-reading) flex-1 flex-col gap-5 px-4 py-6 sm:gap-6 sm:px-6 sm:py-10">
             <OnboardingProgress step={2} />
             <h1 className="font-heading text-(length:--text-page-title-mobile) leading-(--leading-heading) tracking-(--tracking-heading) sm:text-(length:--text-page-title)">
                 心に残った本を選ぶ

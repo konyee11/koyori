@@ -443,6 +443,7 @@ test.describe("STEP 1", () => {
                 const skip = footer.getByRole("button", { name: "後で設定する", exact: true });
                 await disclosure.press("Space");
                 await expect(disclosure).toHaveAttribute("aria-expanded", "true");
+                await expect(footer).toHaveCSS("position", "sticky");
                 expect(
                     await footer.evaluate(
                         (actions) =>
@@ -485,6 +486,18 @@ test.describe("STEP 1", () => {
                         }),
                     )
                     .toEqual({ focusVisible: true, topVisible: true, bottomVisible: true });
+
+                // 低い画面ではSTEP 2の展開時だけ固定を解除し、候補カード全体を表示できる。
+                await resumed.setViewportSize({ width: 390, height: 390 });
+                await expect(footer).toHaveCSS("position", "static");
+                await disclosure.press("Space");
+                await expect(disclosure).toHaveAttribute("aria-expanded", "false");
+                await expect(footer).toHaveCSS("position", "sticky");
+                await disclosure.press("Space");
+                await expect(disclosure).toHaveAttribute("aria-expanded", "true");
+                await expect(footer).toHaveCSS("position", "static");
+                await lastCandidate.scrollIntoViewIfNeeded();
+                await expect(lastCandidate).toBeInViewport({ ratio: 1 });
 
                 // 高さが極端に足りない場合も、候補・保存・スキップにページスクロールで到達できる。
                 await resumed.setViewportSize({ width: 390, height: 320 });
@@ -568,6 +581,7 @@ test.describe("STEP 1", () => {
                 exact: true,
             });
             const recheck = footer.getByRole("button", { name: "進捗を再確認する" });
+            await expect(footer).toHaveCSS("position", "sticky");
             await expect(error).toBeInViewport({ ratio: 1 });
             await expect(unconfirmed).toBeInViewport({ ratio: 1 });
             await expect(recheck).toBeInViewport({ ratio: 1 });
