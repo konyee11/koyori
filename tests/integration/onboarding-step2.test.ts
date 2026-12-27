@@ -17,6 +17,41 @@ import { completeOnboardingStep2 } from "@/features/onboarding/services/complete
 import { skipOnboardingStep2 } from "@/features/onboarding/services/skip-step2";
 
 const databaseUrl = validateLocalDatabaseUrl(process.env.DATABASE_URL, "koyori_test");
+type DbTransaction = Parameters<Parameters<typeof db.transaction>[0]>[0];
+
+// PostgreSQL側で待機を打ち切り、Vitestの15秒制限より先に実Txを終了させる。
+async function setTransactionTimeouts(tx: DbTransaction) {
+    await tx.execute(sql`SET LOCAL lock_timeout = '4s'`);
+    await tx.execute(sql`SET LOCAL statement_timeout = '6s'`);
+}
+
+function createTestConnection() {
+    return new Client({
+        connectionString: databaseUrl,
+        connectionTimeoutMillis: 5000,
+        lock_timeout: 4000,
+        statement_timeout: 6000,
+    });
+}
+
+async function waitForUserLock(client: Client, blockerPid: number) {
+    await vi.waitFor(
+        async () => {
+            // 監視側がトランザクション中でも、最新のロック待ちを観測する。
+            await client.query("SELECT pg_stat_clear_snapshot()");
+            const { rows } = await client.query<{ blocked: boolean }>(
+                `SELECT EXISTS (
+                    SELECT 1 FROM pg_stat_activity
+                    WHERE $1::int = ANY (pg_blocking_pids(pid))
+                      AND query ~* 'for[[:space:]]+update'
+                ) AS blocked`,
+                [blockerPid],
+            );
+            expect(rows[0].blocked).toBe(true);
+        },
+        { timeout: 3000 },
+    );
+}
 
 describe("STEP 2の保存・スキップの実PostgreSQL結合", () => {
     const userIds: string[] = [];
@@ -245,6 +280,78 @@ describe("STEP 2の保存・スキップの実PostgreSQL結合", () => {
         expect(await readRecords(userId)).toEqual(originalRecords);
     });
 
+    it.each([
+        { label: "ロック待ち中に未読了へ変更した記録は、最新状態で拒否する", changeStatus: true },
+        { label: "User行のロック解放が遅れても、期限内に処理を中断する", changeStatus: false },
+    ])("$label", async ({ changeStatus }) => {
+        const userId = await createUser();
+        const [record] = await createRecords(userId, 1);
+        const locker = createTestConnection();
+        const transact = db.transaction.bind(db);
+        let pending: Promise<PromiseSettledResult<void>[]> | undefined;
+        const spy = vi.spyOn(db, "transaction").mockImplementation((work, config) =>
+            transact(async (tx) => {
+                await setTransactionTimeouts(tx);
+                return work(tx);
+            }, config),
+        );
+
+        try {
+            await locker.connect();
+            await locker.query("BEGIN");
+            await locker.query('SELECT id FROM "user" WHERE id = $1 FOR UPDATE NOWAIT', [userId]);
+            const { rows } = await locker.query<{ pid: number }>("SELECT pg_backend_pid() AS pid");
+
+            pending = Promise.allSettled([completeOnboardingStep2(userId, [record.id])]);
+            await waitForUserLock(locker, rows[0].pid);
+
+            if (changeStatus) {
+                // User行を先に取得する同期規約を守って、待機中に読了状態を変更する。
+                const result = await locker.query(
+                    `UPDATE reading_records SET status = 'want_to_read', finished_at = NULL
+                     WHERE user_id = $1 AND id = $2`,
+                    [userId, record.id],
+                );
+                expect(result.rowCount).toBe(1);
+                await locker.query("COMMIT");
+                expect(await pending).toEqual([
+                    { status: "rejected", reason: expect.any(ReadingRecordNotFinishedError) },
+                ]);
+            } else {
+                // ロックを解放せず、ServiceがDB側のlock_timeoutで終了することを確認する。
+                expect(await pending).toEqual([
+                    {
+                        status: "rejected",
+                        reason: expect.objectContaining({
+                            cause: expect.objectContaining({ code: "55P03" }),
+                        }),
+                    },
+                ]);
+                await locker.query("ROLLBACK");
+            }
+        } finally {
+            spy.mockRestore();
+            try {
+                // ロックを持つ接続を先に閉じる。未コミットならPostgreSQLがROLLBACKする。
+                await locker.end();
+            } finally {
+                await pending;
+            }
+        }
+
+        await expectUnchanged(userId);
+        expect(await readRecords(userId)).toEqual([
+            changeStatus ? { ...record, status: "want_to_read", finishedAt: null } : record,
+        ]);
+
+        if (!changeStatus) {
+            // タイムアウト後も接続とトランザクションが正常に後始末され、再実行できる。
+            await completeOnboardingStep2(userId, [record.id]);
+            expect(await readProgress(userId)).toBe("completed");
+            expect(await readProfiles(userId)).toEqual(expectedProfiles(userId, [record.id]));
+        }
+    });
+
     it.each(["save", "skip"] as const)(
         "%sが先行し後続操作が本人User行を待つと片方だけ成立する",
         async (winner) => {
@@ -254,50 +361,42 @@ describe("STEP 2の保存・スキップの実PostgreSQL結合", () => {
             const save = () => completeOnboardingStep2(userId, ids);
             const skip = () => skipOnboardingStep2(userId);
 
-            const observer = new Client({
-                connectionString: databaseUrl,
-                connectionTimeoutMillis: 5000,
-            });
-            await observer.connect();
+            const observer = createTestConnection();
             const release = Promise.withResolvers<void>();
             let firstPid: number | undefined;
             const pending: Promise<PromiseSettledResult<void>[]>[] = [];
             const transact = db.transaction.bind(db);
-            // 先行Serviceの実Txをコミット直前で一時停止する。ロックの取得順に依存しない。
-            const spy = vi.spyOn(db, "transaction").mockImplementationOnce((work, config) =>
-                transact(async (tx) => {
+            let isFirstTransaction = true;
+            // 両Serviceの実Txに期限を設定し、先行Txだけをコミット直前で一時停止する。
+            const spy = vi.spyOn(db, "transaction").mockImplementation((work, config) => {
+                const shouldPause = isFirstTransaction;
+                isFirstTransaction = false;
+                return transact(async (tx) => {
+                    await setTransactionTimeouts(tx);
                     const result = await work(tx);
-                    const { rows } = await tx.execute<{ pid: number }>(
-                        sql`SELECT pg_backend_pid() AS pid`,
-                    );
-                    firstPid = rows[0].pid;
-                    await release.promise;
+                    if (shouldPause) {
+                        const { rows } = await tx.execute<{ pid: number }>(
+                            sql`SELECT pg_backend_pid() AS pid`,
+                        );
+                        firstPid = rows[0].pid;
+                        await release.promise;
+                    }
                     return result;
-                }, config),
-            );
+                }, config);
+            });
 
             try {
+                await observer.connect();
                 const first = Promise.allSettled([(winner === "save" ? save : skip)()]);
                 pending.push(first);
                 await vi.waitFor(() => expect(firstPid).toBeDefined(), { timeout: 3000 });
+                if (firstPid === undefined)
+                    throw new Error("先行トランザクションのPIDを取得できませんでした");
 
                 const second = Promise.allSettled([(winner === "save" ? skip : save)()]);
                 pending.push(second);
                 // 実際に別バックエンドが先行TxのUser行ロックを待っていることを観測する。
-                await vi.waitFor(
-                    async () => {
-                        const { rows } = await observer.query<{ blocked: boolean }>(
-                            `SELECT EXISTS (
-                            SELECT 1 FROM pg_stat_activity
-                            WHERE $1::int = ANY (pg_blocking_pids(pid))
-                              AND query ~* 'for[[:space:]]+update'
-                        ) AS blocked`,
-                            [firstPid],
-                        );
-                        expect(rows[0].blocked).toBe(true);
-                    },
-                    { timeout: 3000 },
-                );
+                await waitForUserLock(observer, firstPid);
 
                 release.resolve();
                 expect(await first).toEqual([{ status: "fulfilled", value: undefined }]);
@@ -311,9 +410,13 @@ describe("STEP 2の保存・スキップの実PostgreSQL結合", () => {
                 expect(await readRecords(userId)).toEqual(originalRecords);
             } finally {
                 release.resolve();
-                await Promise.all(pending);
                 spy.mockRestore();
-                await observer.end();
+                try {
+                    await observer.end();
+                } finally {
+                    // 接続切断を保留中のServiceより先に行い、必ず終了結果を回収する。
+                    await Promise.all(pending);
+                }
             }
         },
     );
