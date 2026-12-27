@@ -439,9 +439,16 @@ test.describe("STEP 1", () => {
 
                 const footer = resumed.getByRole("group", { name: "初回設定の操作" });
                 const disclosure = footer.getByRole("button", { name: "選択中の本（2冊）" });
+                const save = footer.getByRole("button", { name: "この2冊を登録してはじめる" });
                 const skip = footer.getByRole("button", { name: "後で設定する", exact: true });
                 await disclosure.press("Space");
                 await expect(disclosure).toHaveAttribute("aria-expanded", "true");
+                expect(
+                    await footer.evaluate(
+                        (actions) =>
+                            actions.getBoundingClientRect().height <= window.innerHeight / 2,
+                    ),
+                ).toBe(true);
                 const selectionList = footer.getByRole("list");
                 expect(
                     await selectionList.evaluate((list) => list.scrollHeight > list.clientHeight),
@@ -451,7 +458,8 @@ test.describe("STEP 1", () => {
                 await expect
                     .poll(() => selectionList.evaluate((list) => list.scrollTop))
                     .toBeGreaterThan(0);
-                await expect(skip).toBeInViewport();
+                await expect(save).toBeInViewport({ ratio: 1 });
+                await expect(skip).toBeInViewport({ ratio: 1 });
 
                 // 展開中に候補へTabで戻っても、フォーカスが固定領域に隠れない。
                 await disclosure.focus();
@@ -464,18 +472,34 @@ test.describe("STEP 1", () => {
                     .poll(() =>
                         lastCandidate.evaluate((button) => {
                             const actions = document.querySelector(".onboarding-bottom-actions");
-                            return Boolean(
-                                actions &&
-                                button.matches(":focus-visible") &&
-                                button.getBoundingClientRect().bottom <=
-                                    actions.getBoundingClientRect().top,
+                            const card = button.getBoundingClientRect();
+                            const availableBottom = Math.min(
+                                window.innerHeight,
+                                actions?.getBoundingClientRect().top ?? window.innerHeight,
                             );
+                            return {
+                                focusVisible: button.matches(":focus-visible"),
+                                topVisible: card.top >= 0,
+                                bottomVisible: card.bottom <= availableBottom,
+                            };
                         }),
                     )
-                    .toBe(true);
+                    .toEqual({ focusVisible: true, topVisible: true, bottomVisible: true });
+
+                // 高さが極端に足りない場合も、候補・保存・スキップにページスクロールで到達できる。
+                await resumed.setViewportSize({ width: 390, height: 320 });
+                await expect(footer).toHaveCSS("position", "static");
+                await lastCandidate.scrollIntoViewIfNeeded();
+                await expect(lastCandidate).toBeInViewport({ ratio: 1 });
+                for (const button of [save, skip]) {
+                    await button.scrollIntoViewIfNeeded();
+                    await expect(button).toBeInViewport({ ratio: 1 });
+                    await expect(button).toBeEnabled();
+                }
+                await resumed.setViewportSize({ width: 390, height: 540 });
                 await disclosure.press("Space");
                 await expect(disclosure).toHaveAttribute("aria-expanded", "false");
-                await resumed.getByRole("button", { name: "この2冊を登録してはじめる" }).click();
+                await save.click();
                 await expect(resumed).toHaveURL("/receive");
                 await expect(
                     resumed.getByRole("heading", { name: "手紙を受け取る" }),

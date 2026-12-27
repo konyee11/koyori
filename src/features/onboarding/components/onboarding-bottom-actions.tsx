@@ -25,12 +25,19 @@ export function OnboardingBottomActions({ children }: { children: ReactNode }) {
             )
                 return;
 
-            // ビューポート内にある項目でも、固定領域の下に隠れている場合は表示位置を戻す。
+            // ビューポート上端と固定領域上端の間に、フォーカスした項目を表示する。
             const { top, height } = actions.getBoundingClientRect();
-            if (height === 0 || top >= window.innerHeight) return;
+            if (height === 0) return;
 
-            const overlap = target.getBoundingClientRect().bottom + 8 - top;
-            if (overlap > 0) window.scrollBy(0, overlap);
+            const focusMargin = 8;
+            const visibleBottom = Math.min(window.innerHeight, top) - focusMargin;
+            const targetRect = target.getBoundingClientRect();
+
+            if (targetRect.top < focusMargin || targetRect.height > visibleBottom - focusMargin) {
+                window.scrollBy(0, targetRect.top - focusMargin);
+            } else if (targetRect.bottom > visibleBottom) {
+                window.scrollBy(0, targetRect.bottom - visibleBottom);
+            }
         };
 
         updateScrollPadding();
