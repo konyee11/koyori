@@ -211,7 +211,7 @@ GET /api/books/volumes/OBM3AAAAIAAJ
 ### 10.4 認証・本人読書状態・レート制限
 
 - 書籍検索・書誌詳細のGETは、有効なセッションを持つ本人に全オンボーディング状態（`step1`・`step2`・`completed`）で許可する。未認証・セッション失効は拒否する。進捗の参照・判定や進捗確認専用のDB照会を行わず、`ONBOARDING_REQUIRED`は返さない。[ADR-022](../../adr/0022-book-get-onboarding.md)参照。
-- STEP 2の画面は引き続き、本人の読了済みReadingRecordをサーバー側で取得して絞り込む。通常画面と更新系処理は、分冊02第11.4節と各操作の契約に従って進捗を確認する。
+- STEP 2の画面は引き続き、本人の読了済みReadingRecordのみをサーバー側で取得して表示する。検索・絞り込みUIは設けない。通常画面と更新系処理は、分冊02第11.4節と各操作の契約に従って進捗を確認する。
 - 検索・詳細とも本人IDをセッションから取得する。検索では返却対象のVolume ID群、詳細では対象の1件を使い、`Book.google_volume_id`と`ReadingRecord(user_id, book_id)`を本人IDで絞って一括照会する。`readingStatus`と`readingRecordId`を同じ照会結果から付与する。他人の状態や記録IDは返さない。
 - 詳細エンドポイントは公開書誌に対する検索結果の詳細表示用。受信履歴とGoogle Volume IDの対応関係を未認可のユーザーに返さない。セッション認証は検索APIと共通にする。
 - APIキーは`GOOGLE_BOOKS_API_KEY`のような**サーバー環境変数**で保持する。Client Componentやレスポンス、ソースマップに含めない。Google側でも可能な範囲でキー利用範囲・API制限を設定する。

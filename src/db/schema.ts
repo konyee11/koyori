@@ -1,5 +1,15 @@
 import { sql } from "drizzle-orm";
-import { check, integer, pgTable, text, timestamp, unique, uuid } from "drizzle-orm/pg-core";
+import {
+    check,
+    foreignKey,
+    integer,
+    pgTable,
+    primaryKey,
+    text,
+    timestamp,
+    unique,
+    uuid,
+} from "drizzle-orm/pg-core";
 import { user } from "./auth-schema";
 
 export const books = pgTable(
@@ -83,5 +93,29 @@ export const readingRecords = pgTable(
         (${table.status} = 'finished' AND ${table.finishedAt} IS NOT NULL)
       )`,
         ),
+    ],
+);
+
+export const profileBooks = pgTable(
+    "profile_books",
+    {
+        userId: text("user_id").notNull(),
+        readingRecordId: uuid("reading_record_id").notNull(),
+        position: integer("position").notNull(),
+    },
+    (table) => [
+        primaryKey({
+            columns: [table.userId, table.readingRecordId],
+        }),
+
+        foreignKey({
+            name: "profile_books_reading_record_fk",
+            columns: [table.userId, table.readingRecordId],
+            foreignColumns: [readingRecords.userId, readingRecords.id],
+        }).onDelete("cascade"),
+
+        unique("profile_books_user_position_unique").on(table.userId, table.position),
+
+        check("profile_books_position_range", sql`${table.position} BETWEEN 1 AND 10`),
     ],
 );

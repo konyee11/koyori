@@ -2,8 +2,7 @@ import { eq, sql } from "drizzle-orm";
 
 import { db } from "@/db/client";
 import { bookApiRateLimits } from "@/db/schema";
-
-const REQUEST_LIMIT = 30;
+import { BOOK_API_REQUEST_LIMIT } from "@/features/books/limits.ts";
 
 /**
  * 本人の書籍API利用枠を原子的に予約する。
@@ -21,7 +20,11 @@ export async function reserveBookApiQuota(
     userId: string,
     requestedCount: number,
 ): Promise<boolean> {
-    if (!Number.isInteger(requestedCount) || requestedCount < 1 || requestedCount > REQUEST_LIMIT) {
+    if (
+        !Number.isInteger(requestedCount) ||
+        requestedCount < 1 ||
+        requestedCount > BOOK_API_REQUEST_LIMIT
+    ) {
         throw new Error("Requested count is invalid");
     }
 
@@ -53,7 +56,7 @@ export async function reserveBookApiQuota(
                     then reservation_time.checked_at else ${windowStartedAt} end,
                 request_count = case when ${windowExpired} then ${requestedCount} else ${requestedCount} + ${requestCount} end
             from reservation_time
-            where ${forUser} and (${windowExpired} or ${requestedCount} + ${requestCount} <= ${REQUEST_LIMIT})
+            where ${forUser} and (${windowExpired} or ${requestedCount} + ${requestCount} <= ${BOOK_API_REQUEST_LIMIT})
             returning ${counterUserId}
         `);
 

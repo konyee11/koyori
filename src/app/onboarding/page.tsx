@@ -1,60 +1,70 @@
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
-import { eq } from "drizzle-orm";
 
 import { auth } from "@/lib/auth";
-import { db } from "@/db/client";
-import { user } from "@/db/auth-schema";
-import { SkipStep1Button } from "@/features/onboarding/components/skip-step1-button";
+import { BookSearchScreen } from "@/features/books/components/book-search-screen.tsx";
+import { getOnboardingStatus } from "@/features/onboarding/services/get-onboarding-status.ts";
+import { Step2BookSelectionScreen } from "@/features/onboarding/components/step2-book-selection-screen.tsx";
+import { getStep2ReadingRecords } from "@/features/onboarding/services/get-step2-reading-records.ts";
+import { getBooksForDisplay } from "@/features/books/services/get-books-for-display.ts";
+import { Step2BookCandidate } from "@/features/onboarding/types.ts";
+import { completeOnboardingStep2Action } from "@/features/onboarding/actions/complete-step2.ts";
+import { skipOnboardingStep2Action } from "@/features/onboarding/actions/skip-step2.ts";
+import { getStep2ResultAction } from "@/features/onboarding/actions/get-step2-result.ts";
+import { refreshStep2BooksAction } from "@/features/onboarding/actions/refresh-step2-books.ts";
+import { connection } from "next/server";
 
 export const instant = false;
 
 export default async function OnboardingPage() {
-    // 1. サーバー側でログイン状態を確認
     const session = await auth.api.getSession({
         headers: await headers(),
     });
 
-    // 未ログインならログイン画面へ
     if (!session) {
         redirect("/login");
     }
 
-    // 2. データベースから現在の進捗を取得
-    const [currentUser] = await db
-        .select({
-            onboardingStatus: user.onboarding_status,
-        })
-        .from(user)
-        .where(eq(user.id, session.user.id))
-        .limit(1);
+    const onboardingStatus = await getOnboardingStatus(session.user.id);
 
-    if (!currentUser) {
+    if (onboardingStatus === null) {
         redirect("/login");
     }
 
-    // 3. 初回設定が完了していればメイン画面へ
-    if (currentUser.onboardingStatus === "completed") {
+    if (onboardingStatus === "completed") {
         redirect("/receive");
     }
 
-    if (currentUser.onboardingStatus !== "step1" && currentUser.onboardingStatus !== "step2") {
-        throw new Error("オンボーディングの状態が不正です");
+    if (onboardingStatus === "step1") {
+        return <BookSearchScreen mode="onboarding" />;
     }
 
-    const isStep1 = currentUser.onboardingStatus === "step1";
+    const step2ReadingRecords = await getStep2ReadingRecords(session.user.id);
+    const volumeIds = step2ReadingRecords.map((record) => record.googleVolumeId);
 
-    // 4. 未完了の場合は現在のステップを表示
+    await connection();
+
+    const result = await getBooksForDisplay({
+        userId: session.user.id,
+        googleVolumeIds: volumeIds,
+    });
+
+    const step2BookCandidates: Step2BookCandidate[] = step2ReadingRecords.map((record) => ({
+        ...record,
+        book:
+            result.status === "completed"
+                ? (result.booksByVolumeId.get(record.googleVolumeId) ?? null)
+                : null,
+    }));
+
     return (
-        <div className="flex flex-col items-center gap-4 px-4 py-8">
-            <h1 className="text-xl font-medium">初回設定 STEP {isStep1 ? "1" : "2"}</h1>
-
-            <p className="text-center text-stone-600 dark:text-stone-400">
-                {isStep1 ? "読み終わった本を登録しましょう。" : "名刺代わりの10冊を選びましょう。"}
-            </p>
-
-            <p className="text-sm text-stone-500">※ 初回設定機能は後続Issueで実装します。</p>
-            {isStep1 && <SkipStep1Button />}
-        </div>
+        <Step2BookSelectionScreen
+            books={step2BookCandidates}
+            bookFetchStatus={result.status}
+            completeOnboardingStep2Action={completeOnboardingStep2Action}
+            skipOnboardingStep2Action={skipOnboardingStep2Action}
+            getStep2ResultAction={getStep2ResultAction}
+            refreshStep2BooksAction={refreshStep2BooksAction}
+        />
     );
 }

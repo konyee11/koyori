@@ -8,6 +8,7 @@ type BookSearchResultsProps = {
     isSelectionFull: boolean;
     isSubmitting: boolean;
     unconfirmedVolumeIds?: ReadonlySet<string>;
+    showReadingRecordLink?: boolean;
 };
 
 /**
@@ -20,6 +21,7 @@ export function BookSearchResults({
     isSelectionFull,
     isSubmitting,
     unconfirmedVolumeIds,
+    showReadingRecordLink,
 }: BookSearchResultsProps) {
     return (
         <ul aria-label="検索結果" className="divide-y divide-border-subtle">
@@ -40,6 +42,7 @@ export function BookSearchResults({
                         selectionDisabled={selectionDisabled}
                         isUnconfirmed={isUnconfirmed}
                         onToggle={() => onToggle(item)}
+                        showReadingRecordLink={showReadingRecordLink}
                     />
                 );
             })}

@@ -1,0 +1,66 @@
+.book-selection-screen:has(> .onboarding-bottom-actions) {
+    padding-block: 0.75rem 0.25rem;
+}
+
+.onboarding-bottom-actions {
+    position: sticky;
+    bottom: env(safe-area-inset-bottom, 0px);
+    z-index: 20;
+    /* 拡大などで操作領域全体が収まらない場合も、すべての操作に到達できるようにする。 */
+    max-block-size: calc(100dvh - 4rem - env(safe-area-inset-bottom, 0px));
+    overflow-y: auto;
+    margin-block-end: env(safe-area-inset-bottom, 0px);
+    /* スキップボタンのフォーカスリングがスクロール領域の下端で切れないようにする。 */
+    padding-block-end: 0.25rem;
+}
+
+/* 選択パネルとスキップを1つの固定領域として扱う。通常書籍検索の配置には適用しない。 */
+.onboarding-bottom-actions > .book-selection-panel {
+    position: static;
+    flex-shrink: 0;
+}
+
+/* 画面高の半分を目安に、開閉・全解除・確定・スキップとパネルの余白を除いた高さを一覧に使う。 */
+.onboarding-bottom-actions .book-selection-list {
+    max-block-size: clamp(2.75rem, calc(50dvh - 14.25rem), min(16rem, 25dvh));
+}
+
+html:has(.book-selection-screen > .onboarding-bottom-actions > .book-selection-panel) {
+    --onboarding-actions-height: 11rem;
+
+    scroll-padding-bottom: min(
+        85dvh,
+        calc(var(--onboarding-actions-height) + env(safe-area-inset-bottom, 0px) + 0.5rem)
+    );
+}
+
+/* 高さが極端に足りない場合は、どちらのSTEPでも操作領域を本文と一緒にスクロールする。 */
+@media (max-height: 22rem) {
+    .onboarding-bottom-actions {
+        position: static;
+        max-block-size: none;
+        overflow: visible;
+    }
+
+    html:has(.book-selection-screen > .onboarding-bottom-actions > .book-selection-panel) {
+        scroll-padding-bottom: 0;
+    }
+}
+
+/* 狭く低い画面のSTEP 2では、一覧展開中も候補カードをページ全体でスクロールできるようにする。 */
+@media (max-width: 30rem) and (max-height: 26rem) {
+    .onboarding-step2-screen
+        > .onboarding-bottom-actions:has(> .book-selection-panel[data-expanded="true"]) {
+        position: static;
+        max-block-size: none;
+        overflow: visible;
+    }
+
+    html:has(
+        .onboarding-step2-screen
+            > .onboarding-bottom-actions
+            > .book-selection-panel[data-expanded="true"]
+    ) {
+        scroll-padding-bottom: 0;
+    }
+}

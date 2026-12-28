@@ -4,6 +4,7 @@ if (process.env.KOYORI_E2E !== "1" || process.env.GOOGLE_BOOKS_API_KEY !== "") {
 }
 
 const marker = "koyori-e2e-only";
+const failedDetails = new Set();
 globalThis.fetch = async (input, init) => {
     const request = new Request(input, init);
     const url = new URL(request.url);
@@ -16,11 +17,18 @@ globalThis.fetch = async (input, init) => {
         throw new Error("Unexpected E2E fetch");
     }
 
-    const bulkDetail = /^\/books\/v1\/volumes\/(e2e_bulk_([ab])_[0-9a-f-]{36})$/.exec(url.pathname);
+    const bulkDetail = /^\/books\/v1\/volumes\/(e2e_(bulk|refresh)_([ab])_[0-9a-f-]{36})$/.exec(
+        url.pathname,
+    );
     if (bulkDetail) {
-        const [, id, book] = bulkDetail;
+        const [, id, fixtureKind, book] = bulkDetail;
+        if (fixtureKind === "refresh" && book === "b" && !failedDetails.has(id)) {
+            // テスト固有のVolume IDごとに、STEP 2の初回取得だけ失敗させる。
+            failedDetails.add(id);
+            return new Response(null, { status: 503 });
+        }
         // 書誌取得の待ち時間を作り、本棚のストリーミング表示を検証できるようにする。
-        if (book === "a") {
+        if (fixtureKind === "bulk" && book === "a") {
             await new Promise((resolve) => setTimeout(resolve, 1500));
         }
         return Response.json({
@@ -46,14 +54,15 @@ globalThis.fetch = async (input, init) => {
     }
 
     const query = params.get("q") ?? "";
-    const bulkFixture = /^一括登録 ([0-9a-f-]{36})$/.exec(query);
+    const bulkFixture = /^(一括登録|書誌再取得) ([0-9a-f-]{36})$/.exec(query);
     if (bulkFixture) {
-        const [, fixtureId] = bulkFixture;
+        const [, scenario, fixtureId] = bulkFixture;
+        const fixtureKind = scenario === "一括登録" ? "bulk" : "refresh";
         return Response.json({
             totalItems: 2,
             items: [
-                { id: `e2e_bulk_a_${fixtureId}`, volumeInfo: { title: "紙縒りの朝" } },
-                { id: `e2e_bulk_b_${fixtureId}`, volumeInfo: { title: "紙縒りの夕べ" } },
+                { id: `e2e_${fixtureKind}_a_${fixtureId}`, volumeInfo: { title: "紙縒りの朝" } },
+                { id: `e2e_${fixtureKind}_b_${fixtureId}`, volumeInfo: { title: "紙縒りの夕べ" } },
             ],
         });
     }
